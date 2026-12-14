@@ -23,6 +23,7 @@ export { Toggle } from './ui/Toggle'
 export type {
   DbCategory,
   DbCreateTransaction,
+  DbProfile,
   DbTransaction,
   DbUpdateTransaction,
   MoneyKind,

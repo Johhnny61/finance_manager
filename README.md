@@ -14,9 +14,9 @@ npm run dev
 ## Supabase
 
 1. Скопируйте `.env.example` в `.env`.
-2. Заполните `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY`.
+2. Заполните `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` и `VITE_TELEGRAM_BOT_USERNAME` (имя бота без `@`).
 3. Примените `supabase/schema.sql` в проекте Supabase.
-4. Примените миграцию `supabase/migrations/20261215000000_telegram_backend.sql` (таблицы `profiles`, поля `transactions` для импорта).
+4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime).
 
 ## Telegram Edge Functions
 

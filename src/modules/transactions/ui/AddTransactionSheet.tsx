@@ -38,10 +38,12 @@ export function AddTransactionSheet({ open, categories, onClose }: AddTransactio
 
     setSaving(true)
     try {
+      const selectedCategory = categories.find((item) => item.id === categoryId)
       await transactionService.create({
         amount: parsed,
         kind,
         category_id: categoryId,
+        category_name: selectedCategory?.name ?? 'Прочее',
         comment,
         occurred_at: fromDatetimeLocalValue(occurredAt),
         is_reviewed: Boolean(categoryId),

@@ -10,7 +10,10 @@ interface TransactionRowProps {
 }
 
 export function TransactionRow({ transaction, category, onClick }: TransactionRowProps) {
-  const title = category?.name ?? (transaction.is_reviewed ? 'Без категории' : 'Не разобрано')
+  const title =
+    category?.name ??
+    transaction.category_name ??
+    (transaction.is_reviewed ? 'Без категории' : 'Не разобрано')
   const time = new Date(transaction.occurred_at).toLocaleTimeString('ru-KG', {
     hour: '2-digit',
     minute: '2-digit',

@@ -7,6 +7,7 @@ export interface Transaction {
   amount: number
   kind: TransactionKind
   category_id: string | null
+  category_name: string | null
   comment: string
   occurred_at: string
   is_reviewed: boolean
@@ -17,6 +18,7 @@ export interface CreateTransactionDTO {
   amount: number
   kind: TransactionKind
   category_id?: string | null
+  category_name?: string | null
   comment?: string
   occurred_at: string
   is_reviewed?: boolean
@@ -26,6 +28,7 @@ export interface UpdateTransactionDTO {
   amount?: number
   kind?: TransactionKind
   category_id?: string | null
+  category_name?: string | null
   comment?: string
   occurred_at?: string
   is_reviewed?: boolean

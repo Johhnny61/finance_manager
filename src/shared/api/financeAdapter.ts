@@ -1,6 +1,7 @@
 import type {
   DbCategory,
   DbCreateTransaction,
+  DbProfile,
   DbTransaction,
   DbUpdateTransaction,
 } from '@/shared/model/database'
@@ -15,6 +16,9 @@ export interface FinanceAdapter {
   createTransaction(payload: DbCreateTransaction): Promise<DbTransaction>
   updateTransaction(id: string, payload: DbUpdateTransaction): Promise<DbTransaction>
   deleteTransaction(id: string): Promise<void>
+  getProfile(): Promise<DbProfile | null>
+  regenerateIngestToken(): Promise<DbProfile>
+  signOut(): Promise<void>
 }
 
 function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
@@ -27,6 +31,10 @@ function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
     amount,
     kind: rawKind === 'income' ? 'income' : 'expense',
     category_id: row.category_id === null || row.category_id === undefined ? null : String(row.category_id),
+    category_name:
+      typeof row.category_name === 'string' && row.category_name.trim().length > 0
+        ? row.category_name
+        : null,
     comment: typeof row.comment === 'string' ? row.comment : '',
     occurred_at: String(row.occurred_at),
     is_reviewed: Boolean(row.is_reviewed),
@@ -47,6 +55,26 @@ function mapCategoryRow(row: Record<string, unknown>): DbCategory {
   }
 }
 
+function mapProfileRow(row: Record<string, unknown>): DbProfile {
+  const telegramId = row.telegram_id
+
+  return {
+    id: String(row.id),
+    telegram_id: telegramId === null || telegramId === undefined ? null : Number(telegramId),
+    username: typeof row.username === 'string' ? row.username : null,
+    first_name: typeof row.first_name === 'string' ? row.first_name : null,
+    avatar_url: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+    ingest_token: typeof row.ingest_token === 'string' ? row.ingest_token : '',
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at ?? row.created_at),
+  }
+}
+
+function generateIngestToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 const demoAdapter: FinanceAdapter = {
   async listCategories() {
     return getDemoCategories()
@@ -63,6 +91,7 @@ const demoAdapter: FinanceAdapter = {
       amount: payload.amount,
       kind: payload.kind,
       category_id: payload.category_id ?? null,
+      category_name: payload.category_name ?? null,
       comment: payload.comment ?? '',
       occurred_at: payload.occurred_at,
       is_reviewed: payload.is_reviewed ?? true,
@@ -84,6 +113,13 @@ const demoAdapter: FinanceAdapter = {
   async deleteTransaction(id) {
     setDemoTransactions(getDemoTransactions().filter((row) => row.id !== id))
   },
+  async getProfile() {
+    return null
+  },
+  async regenerateIngestToken() {
+    throw new Error('Доступно только при подключённом Supabase')
+  },
+  async signOut() {},
 }
 
 const supabaseAdapter: FinanceAdapter = {
@@ -118,6 +154,7 @@ const supabaseAdapter: FinanceAdapter = {
         amount: payload.amount,
         type: payload.kind,
         category_id: payload.category_id ?? null,
+        ...(payload.category_name ? { category_name: payload.category_name } : {}),
         comment: payload.comment ?? '',
         occurred_at: payload.occurred_at,
         is_reviewed: payload.is_reviewed ?? true,
@@ -156,6 +193,54 @@ const supabaseAdapter: FinanceAdapter = {
       throw error
     }
     notifyFinanceChanges()
+  },
+  async getProfile() {
+    const supabase = getSupabaseClient()
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError) {
+      throw authError
+    }
+    if (!authData.user) {
+      return null
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', authData.user.id)
+      .maybeSingle()
+
+    if (error) {
+      throw error
+    }
+
+    return data ? mapProfileRow(data as Record<string, unknown>) : null
+  },
+  async regenerateIngestToken() {
+    const supabase = getSupabaseClient()
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError || !authData.user) {
+      throw authError ?? new Error('Требуется авторизация')
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ ingest_token: generateIngestToken() })
+      .eq('id', authData.user.id)
+      .select('*')
+      .single()
+
+    if (error || !data) {
+      throw error ?? new Error('Не удалось перевыпустить токен')
+    }
+
+    return mapProfileRow(data as Record<string, unknown>)
+  },
+  async signOut() {
+    const { error } = await getSupabaseClient().auth.signOut()
+    if (error) {
+      throw error
+    }
   },
 }
 

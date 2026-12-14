@@ -26,11 +26,11 @@ export const analyticsService = {
         continue
       }
 
-      const key = row.category_id ?? 'uncategorized'
+      const key = row.category_id ?? row.category_name ?? 'uncategorized'
       const category = row.category_id ? categoryName.get(row.category_id) : undefined
       const current = buckets.get(key) ?? {
         category_id: row.category_id,
-        category_name: category?.name ?? 'Без категории',
+        category_name: category?.name ?? row.category_name ?? 'Без категории',
         color: category?.color ?? '#71717a',
         amount: 0,
         share: 0,

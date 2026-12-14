@@ -29,8 +29,10 @@ export function TransactionSheet({ transaction, categories, onClose }: Transacti
   const save = async () => {
     setSaving(true)
     try {
+      const selectedCategory = categories.find((item) => item.id === categoryId)
       await transactionService.update(transaction.id, {
         category_id: categoryId,
+        category_name: selectedCategory?.name ?? transaction.category_name ?? 'Прочее',
         comment,
         is_reviewed: true,
       })

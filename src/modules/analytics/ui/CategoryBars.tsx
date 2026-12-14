@@ -18,7 +18,7 @@ export function CategoryBars({ summary }: CategoryBarsProps) {
     <div className="space-y-4 rounded-3xl bg-zinc-900 p-4">
       <h3 className="text-[15px] font-semibold">Расходы по категориям</h3>
       {summary.byCategory.map((item) => (
-        <div key={item.category_id ?? 'uncategorized'}>
+        <div key={item.category_id ?? item.category_name}>
           <div className="mb-1.5 flex items-center justify-between gap-3 text-[13px]">
             <span className="truncate text-zinc-300">{item.category_name}</span>
             <span className="shrink-0 tabular-nums text-zinc-400">{formatKgsPlain(item.amount)}</span>
