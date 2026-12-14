@@ -1,0 +1,10 @@
+project_id = "finance-accounting"
+
+# Both functions authenticate requests themselves:
+# auth-telegram checks the Telegram HMAC signature,
+# ingest-transaction checks the profile ingest_token (or a Supabase access token).
+[functions.auth-telegram]
+verify_jwt = false
+
+[functions.ingest-transaction]
+verify_jwt = false
