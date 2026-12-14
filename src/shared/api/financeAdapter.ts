@@ -20,11 +20,12 @@ export interface FinanceAdapter {
 function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
   const amountRaw = row.amount
   const amount = typeof amountRaw === 'number' ? amountRaw : Number(amountRaw)
+  const rawKind = row.type ?? row.kind
 
   return {
     id: String(row.id),
     amount,
-    kind: row.kind === 'income' ? 'income' : 'expense',
+    kind: rawKind === 'income' ? 'income' : 'expense',
     category_id: row.category_id === null || row.category_id === undefined ? null : String(row.category_id),
     comment: typeof row.comment === 'string' ? row.comment : '',
     occurred_at: String(row.occurred_at),
@@ -34,12 +35,14 @@ function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
 }
 
 function mapCategoryRow(row: Record<string, unknown>): DbCategory {
+  const rawKind = row.type ?? row.kind
+
   return {
     id: String(row.id),
     name: String(row.name),
     icon: String(row.icon),
     color: String(row.color),
-    kind: row.kind === 'income' ? 'income' : 'expense',
+    kind: rawKind === 'income' ? 'income' : 'expense',
     created_at: String(row.created_at),
   }
 }
@@ -113,7 +116,7 @@ const supabaseAdapter: FinanceAdapter = {
       .from('transactions')
       .insert({
         amount: payload.amount,
-        kind: payload.kind,
+        type: payload.kind,
         category_id: payload.category_id ?? null,
         comment: payload.comment ?? '',
         occurred_at: payload.occurred_at,
@@ -130,9 +133,12 @@ const supabaseAdapter: FinanceAdapter = {
     return mapTransactionRow(data as Record<string, unknown>)
   },
   async updateTransaction(id, payload) {
+    const { kind, ...rest } = payload
+    const updateData = kind !== undefined ? { ...rest, type: kind } : rest
+
     const { data, error } = await getSupabaseClient()
       .from('transactions')
-      .update(payload)
+      .update(updateData)
       .eq('id', id)
       .select('*')
       .single()
