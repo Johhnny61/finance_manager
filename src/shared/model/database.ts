@@ -1,0 +1,39 @@
+export type MoneyKind = 'income' | 'expense'
+
+export interface DbCategory {
+  id: string
+  name: string
+  icon: string
+  color: string
+  kind: MoneyKind
+  created_at: string
+}
+
+export interface DbTransaction {
+  id: string
+  amount: number
+  kind: MoneyKind
+  category_id: string | null
+  comment: string
+  occurred_at: string
+  is_reviewed: boolean
+  created_at: string
+}
+
+export interface DbCreateTransaction {
+  amount: number
+  kind: MoneyKind
+  category_id?: string | null
+  comment?: string
+  occurred_at: string
+  is_reviewed?: boolean
+}
+
+export interface DbUpdateTransaction {
+  amount?: number
+  kind?: MoneyKind
+  category_id?: string | null
+  comment?: string
+  occurred_at?: string
+  is_reviewed?: boolean
+}

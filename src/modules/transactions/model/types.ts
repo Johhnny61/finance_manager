@@ -1,0 +1,34 @@
+import type { MoneyKind } from '@/shared/model/database'
+
+export type TransactionKind = MoneyKind
+
+export interface Transaction {
+  id: string
+  amount: number
+  kind: TransactionKind
+  category_id: string | null
+  comment: string
+  occurred_at: string
+  is_reviewed: boolean
+  created_at: string
+}
+
+export interface CreateTransactionDTO {
+  amount: number
+  kind: TransactionKind
+  category_id?: string | null
+  comment?: string
+  occurred_at: string
+  is_reviewed?: boolean
+}
+
+export interface UpdateTransactionDTO {
+  amount?: number
+  kind?: TransactionKind
+  category_id?: string | null
+  comment?: string
+  occurred_at?: string
+  is_reviewed?: boolean
+}
+
+export type TransactionFilter = 'all' | 'unreviewed' | 'income' | 'expense'
