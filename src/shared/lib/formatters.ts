@@ -1,11 +1,13 @@
 const kgsFormatter = new Intl.NumberFormat('ru-KG', {
   style: 'currency',
   currency: 'KGS',
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
 })
 
 const compactKgsFormatter = new Intl.NumberFormat('ru-KG', {
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
 })
 
 const monthTitleFormatter = new Intl.DateTimeFormat('ru-KG', {
