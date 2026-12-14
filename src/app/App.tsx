@@ -1,9 +1,16 @@
+/**
+ * Карта файла:
+ * - App — маршруты, realtime и локальный AppLockGuard
+ */
+
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { HomePage } from '@/pages/HomePage'
+import { AppLockGuard } from '@/modules/lock'
+import { HomePage, ProfilePage } from '@/pages'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { subscribeToFinanceRealtime } from '@/shared/api/financeRealtime'
 
+/** Корневой компонент: данные + экран блокировки поверх всех страниц. */
 export function App() {
   useEffect(() => {
     const unsubscribe = subscribeToFinanceRealtime()
@@ -24,10 +31,13 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AppLockGuard>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AppLockGuard>
     </BrowserRouter>
   )
 }

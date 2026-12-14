@@ -19,6 +19,7 @@ export { BottomSheet } from './ui/BottomSheet'
 export { Button } from './ui/Button'
 export { IconButton } from './ui/IconButton'
 export { SegmentedControl } from './ui/SegmentedControl'
+export { Toggle } from './ui/Toggle'
 export type {
   DbCategory,
   DbCreateTransaction,

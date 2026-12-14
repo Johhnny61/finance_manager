@@ -1,5 +1,11 @@
-import { Plus } from 'lucide-react'
+/**
+ * Карта файла:
+ * - HomePage — сводка месяца, лента операций, переход в профиль
+ */
+
+import { Plus, User } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { CategoryBars, MonthSwitcher, SummaryCards, useMonthlySummary } from '@/modules/analytics'
 import { useCategories } from '@/modules/categories'
 import {
@@ -12,8 +18,10 @@ import {
   type TransactionFilter,
 } from '@/modules/transactions'
 import { isSupabaseConfigured } from '@/shared/api/env'
+import { IconButton } from '@/shared/ui/IconButton'
 
 export function HomePage() {
+  const navigate = useNavigate()
   const today = useMemo(() => new Date(), [])
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth() + 1)
@@ -33,15 +41,20 @@ export function HomePage() {
           <p className="text-[13px] font-medium text-zinc-500">Личные финансы</p>
           <h1 className="text-[34px] font-bold tracking-tight">Сомы</h1>
         </div>
-        {demo ? (
-          <span className="rounded-full bg-zinc-900 px-3 py-1 text-[12px] font-semibold text-zinc-400">
-            Demo
-          </span>
-        ) : (
-          <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-semibold text-emerald-400">
-            Supabase
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {demo ? (
+            <span className="rounded-full bg-zinc-900 px-3 py-1 text-[12px] font-semibold text-zinc-400">
+              Demo
+            </span>
+          ) : (
+            <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-semibold text-emerald-400">
+              Supabase
+            </span>
+          )}
+          <IconButton aria-label="Профиль" onClick={() => navigate('/profile')}>
+            <User size={18} />
+          </IconButton>
+        </div>
       </header>
 
       <MonthSwitcher year={year} month={month} onChange={(nextYear, nextMonth) => {
