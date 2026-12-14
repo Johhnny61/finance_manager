@@ -1,52 +1,181 @@
-import { Loader2, Wallet } from 'lucide-react'
+import { Loader2, Send, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { loginWithTelegram, type TelegramAuthPayload } from '@/shared/api/auth'
-import { getTelegramInitData, type TelegramLoginUser } from '@/shared/model/telegram'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  initTelegramLink,
+  loginWithTelegramInitData,
+  pollTelegramLink,
+} from '@/shared/api/auth'
+import { getTelegramInitData } from '@/shared/model/telegram'
 import { Button } from '@/shared/ui/Button'
 
-type LoginStatus = 'idle' | 'loading'
+type LoginMode = 'idle' | 'auto' | 'starting' | 'waiting'
+
+const POLL_INTERVAL_MS = 2000
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Не удалось войти через Telegram'
+}
+
+function isMobileDevice(): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+}
+
+function openBot(url: string, popup?: Window | null): void {
+  if (popup && !popup.closed) {
+    popup.location.href = url
+    return
+  }
+
+  if (isMobileDevice()) {
+    window.location.href = url
+    return
+  }
+
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const initialToken = searchParams.get('token')?.trim() ?? ''
   const initData = useMemo(() => getTelegramInitData(), [])
-  const [status, setStatus] = useState<LoginStatus>(initData ? 'loading' : 'idle')
+  const [mode, setMode] = useState<LoginMode>(initData ? 'auto' : initialToken ? 'waiting' : 'idle')
+  const [activeToken, setActiveToken] = useState<string | null>(initialToken)
+  const [botUrl, setBotUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const started = useRef(false)
+  const autoStarted = useRef(false)
 
-  const submit = useCallback(
-    async (payload: TelegramAuthPayload) => {
-      setStatus('loading')
-      setError(null)
-
-      try {
-        await loginWithTelegram(payload)
-        navigate('/', { replace: true })
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : 'Не удалось войти через Telegram')
-        setStatus('idle')
-      }
-    },
-    [navigate],
-  )
-
-  useEffect(() => {
-    if (!initData || started.current) {
+  const startInitLogin = useCallback(async () => {
+    if (!initData) {
       return
     }
 
-    started.current = true
-    void submit({ initData })
-  }, [initData, submit])
+    setMode('auto')
+    setError(null)
 
-  const handleWidgetAuth = useCallback(
-    (user: TelegramLoginUser) => {
-      void submit({ authData: user })
-    },
-    [submit],
-  )
+    try {
+      await loginWithTelegramInitData(initData)
+      navigate('/', { replace: true })
+    } catch (caught) {
+      setError(errorMessage(caught))
+      if (initialToken) {
+        setActiveToken(initialToken)
+        setMode('waiting')
+      } else {
+        setMode('idle')
+      }
+    }
+  }, [initData, initialToken, navigate])
 
-  const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME?.trim() ?? ''
+  useEffect(() => {
+    if (!initData || autoStarted.current) {
+      return
+    }
+
+    autoStarted.current = true
+    void startInitLogin()
+  }, [initData, startInitLogin])
+
+  const handleStart = useCallback(async () => {
+    setMode('starting')
+    setError(null)
+
+    const popup = isMobileDevice() ? null : window.open('', '_blank')
+
+    try {
+      const link = await initTelegramLink()
+      setBotUrl(link.botUrl)
+      setActiveToken(link.token)
+      setMode('waiting')
+      navigate(`/login?token=${encodeURIComponent(link.token)}`, { replace: true })
+      openBot(link.botUrl, popup)
+    } catch (caught) {
+      popup?.close()
+      setError(errorMessage(caught))
+      setMode('idle')
+    }
+  }, [navigate])
+
+  useEffect(() => {
+    if (!activeToken || mode !== 'waiting') {
+      return
+    }
+
+    const token = activeToken
+    let cancelled = false
+    let inFlight = false
+    let timer = window.setTimeout(() => void check(), 0)
+
+    async function check() {
+      if (cancelled || inFlight) {
+        return
+      }
+
+      inFlight = true
+
+      try {
+        const status = await pollTelegramLink(token)
+
+        if (cancelled) {
+          return
+        }
+
+        if (status === 'authorized') {
+          navigate('/', { replace: true })
+          return
+        }
+
+        if (status === 'expired' || status === 'consumed') {
+          setMode('idle')
+          setActiveToken(null)
+          setBotUrl(null)
+          setError(
+            status === 'expired'
+              ? 'Ссылка для входа истекла. Попробуйте снова.'
+              : 'Ссылка для входа уже использована. Попробуйте снова.',
+          )
+          return
+        }
+
+        setMode('waiting')
+        setError(null)
+        timer = window.setTimeout(() => void check(), POLL_INTERVAL_MS)
+      } catch (caught) {
+        if (cancelled) {
+          return
+        }
+
+        setError(errorMessage(caught))
+        timer = window.setTimeout(() => void check(), POLL_INTERVAL_MS)
+      } finally {
+        inFlight = false
+      }
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible' || inFlight) {
+        return
+      }
+
+      window.clearTimeout(timer)
+      void check()
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [activeToken, mode, navigate])
+
+  const handleReopenBot = () => {
+    if (botUrl) {
+      openBot(botUrl)
+    }
+  }
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col bg-black px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
@@ -65,20 +194,47 @@ export function LoginPage() {
       </div>
 
       <div className="space-y-4">
-        {status === 'loading' ? (
+        {mode === 'auto' || mode === 'starting' ? (
           <div className="flex items-center justify-center gap-2.5 rounded-3xl bg-zinc-900 px-5 py-5 text-[15px] font-medium text-zinc-400">
             <Loader2 size={18} className="animate-spin" />
-            Входим через Telegram…
+            {mode === 'auto' ? 'Входим через Telegram…' : 'Открываем Telegram…'}
           </div>
-        ) : initData ? (
-          <Button onClick={() => void submit({ initData })}>Повторить вход</Button>
-        ) : botUsername ? (
-          <TelegramLoginWidget botUsername={botUsername} onAuth={handleWidgetAuth} />
-        ) : (
-          <p className="rounded-3xl bg-zinc-900 px-5 py-5 text-center text-[14px] text-zinc-500">
-            Вход через Telegram не настроен
-          </p>
-        )}
+        ) : null}
+
+        {mode === 'waiting' ? (
+          <div className="rounded-3xl bg-zinc-900 p-5">
+            <div className="flex items-start gap-3">
+              <Loader2 size={20} className="mt-0.5 shrink-0 animate-spin text-[#229ED9]" />
+              <div>
+                <p className="text-[15px] font-semibold">Ожидаем подтверждение в боте…</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-zinc-500">
+                  Откройте Telegram и нажмите «Start». После подтверждения вход произойдёт
+                  автоматически.
+                </p>
+              </div>
+            </div>
+            {botUrl ? (
+              <Button variant="secondary" className="mt-4" onClick={handleReopenBot}>
+                Открыть бота повторно
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === 'idle' ? (
+          initData ? (
+            <Button onClick={() => void startInitLogin()}>Повторить вход</Button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleStart()}
+              className="flex h-14 w-full items-center justify-center gap-3 rounded-3xl bg-[#229ED9] px-4 text-[17px] font-semibold tracking-tight text-white transition active:scale-[0.98]"
+            >
+              <Send size={21} strokeWidth={2} />
+              Войти через Telegram
+            </button>
+          )
+        ) : null}
 
         {error ? (
           <p role="alert" className="rounded-2xl bg-red-500/10 px-4 py-3 text-[13px] text-red-400">
@@ -92,48 +248,4 @@ export function LoginPage() {
       </div>
     </div>
   )
-}
-
-interface TelegramLoginWidgetProps {
-  botUsername: string
-  onAuth: (user: TelegramLoginUser) => void
-}
-
-function TelegramLoginWidget({ botUsername, onAuth }: TelegramLoginWidgetProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container) {
-      return
-    }
-
-    const handleAuth = (user: TelegramLoginUser) => {
-      onAuth(user)
-    }
-
-    let script: HTMLScriptElement | null = null
-    const timer = window.setTimeout(() => {
-      window.onTelegramAuth = handleAuth
-      script = document.createElement('script')
-      script.src = 'https://telegram.org/js/telegram-widget.js?22'
-      script.async = true
-      script.setAttribute('data-telegram-login', botUsername)
-      script.setAttribute('data-size', 'large')
-      script.setAttribute('data-radius', '16')
-      script.setAttribute('data-onauth', 'onTelegramAuth(user)')
-      container.appendChild(script)
-    }, 0)
-
-    return () => {
-      window.clearTimeout(timer)
-      script?.remove()
-      container.replaceChildren()
-      if (window.onTelegramAuth === handleAuth) {
-        delete window.onTelegramAuth
-      }
-    }
-  }, [botUsername, onAuth])
-
-  return <div ref={containerRef} className="flex min-h-12 items-center justify-center" />
 }

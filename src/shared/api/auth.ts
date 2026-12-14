@@ -1,13 +1,20 @@
-import type { TelegramLoginUser } from '@/shared/model/telegram'
 import { getSupabaseClient } from './supabaseClient'
-
-export type TelegramAuthPayload = { initData: string } | { authData: TelegramLoginUser }
 
 interface AuthFunctionResponse {
   access_token?: string
   refresh_token?: string
+  token?: string
+  botUrl?: string
+  status?: string
   error?: string
 }
+
+export interface TelegramLink {
+  token: string
+  botUrl: string
+}
+
+export type TelegramLinkStatus = 'pending' | 'authorized' | 'consumed' | 'expired'
 
 async function readFunctionError(error: unknown): Promise<string> {
   const context = (error as { context?: unknown }).context
@@ -28,26 +35,63 @@ async function readFunctionError(error: unknown): Promise<string> {
     : 'Не удалось войти через Telegram'
 }
 
-export async function loginWithTelegram(payload: TelegramAuthPayload): Promise<void> {
-  const supabase = getSupabaseClient()
-  const { data, error } = await supabase.functions.invoke<AuthFunctionResponse>('auth-telegram', {
-    body: payload,
+async function invokeAuthFunction(body: Record<string, unknown>): Promise<AuthFunctionResponse> {
+  const { data, error } = await getSupabaseClient().functions.invoke<AuthFunctionResponse>('auth-telegram', {
+    body,
   })
 
   if (error) {
     throw new Error(await readFunctionError(error))
   }
 
-  if (!data?.access_token || !data.refresh_token) {
-    throw new Error(data?.error ?? 'Не удалось получить сессию')
+  if (!data) {
+    throw new Error('Пустой ответ сервера')
   }
 
-  const { error: sessionError } = await supabase.auth.setSession({
-    access_token: data.access_token,
-    refresh_token: data.refresh_token,
+  return data
+}
+
+async function setSession(accessToken: string | undefined, refreshToken: string | undefined): Promise<void> {
+  if (!accessToken || !refreshToken) {
+    throw new Error('Не удалось получить сессию')
+  }
+
+  const { error } = await getSupabaseClient().auth.setSession({
+    access_token: accessToken,
+    refresh_token: refreshToken,
   })
 
-  if (sessionError) {
-    throw sessionError
+  if (error) {
+    throw error
   }
+}
+
+export async function loginWithTelegramInitData(initData: string): Promise<void> {
+  const data = await invokeAuthFunction({ initData })
+  await setSession(data.access_token, data.refresh_token)
+}
+
+export async function initTelegramLink(): Promise<TelegramLink> {
+  const data = await invokeAuthFunction({ action: 'init_link' })
+
+  if (typeof data.token !== 'string' || typeof data.botUrl !== 'string') {
+    throw new Error('Не удалось создать ссылку для входа')
+  }
+
+  return { token: data.token, botUrl: data.botUrl }
+}
+
+export async function pollTelegramLink(token: string): Promise<TelegramLinkStatus> {
+  const data = await invokeAuthFunction({ action: 'poll_link', token })
+
+  if (data.status === 'authorized') {
+    await setSession(data.access_token, data.refresh_token)
+    return 'authorized'
+  }
+
+  if (data.status === 'pending' || data.status === 'consumed' || data.status === 'expired') {
+    return data.status
+  }
+
+  throw new Error('Неизвестный статус входа')
 }

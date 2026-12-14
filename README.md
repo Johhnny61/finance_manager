@@ -14,25 +14,38 @@ npm run dev
 ## Supabase
 
 1. Скопируйте `.env.example` в `.env`.
-2. Заполните `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` и `VITE_TELEGRAM_BOT_USERNAME` (имя бота без `@`).
+2. Заполните `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY`.
 3. Примените `supabase/schema.sql` в проекте Supabase.
-4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime).
+4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime, `telegram_login_sessions` для входа по deep link).
 
 ## Telegram Edge Functions
 
 ```bash
-supabase secrets set TELEGRAM_BOT_TOKEN=<токен бота>
+supabase secrets set TELEGRAM_BOT_TOKEN=<токен бота> TELEGRAM_BOT_USERNAME=<имя бота без @> APP_URL=https://<домен приложения> TELEGRAM_WEBHOOK_SECRET=<секрет>
 supabase functions deploy auth-telegram
+supabase functions deploy telegram-webhook
 supabase functions deploy ingest-transaction
 ```
 
-`supabase/config.toml` отключает стандартную JWT-проверку для обеих функций: `auth-telegram` проверяет подпись Telegram, а `ingest-transaction` — `ingest_token` профиля (или обычный Supabase access token).
+```bash
+curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://<project-ref>.supabase.co/functions/v1/telegram-webhook","secret_token":"<TELEGRAM_WEBHOOK_SECRET>"}'
+```
 
-В проекте Supabase должен быть включён провайдер **Email** (Authentication → Providers): сессия выдаётся через `admin.generateLink` + `verifyOtp`, письма при этом не отправляются. Срок жизни `auth_date` по умолчанию 24 часа, его можно изменить секретом `TELEGRAM_AUTH_MAX_AGE_SECONDS`. Для Login Widget укажите домен в BotFather (`/setdomain`), для Mini App — URL мини-приложения в настройках бота.
+`supabase/config.toml` отключает стандартную JWT-проверку для этих функций: `auth-telegram` проверяет `initData` из Mini App, `telegram-webhook` — заголовок `X-Telegram-Bot-Api-Secret-Token`, `ingest-transaction` — `ingest_token` профиля (или обычный Supabase access token).
+
+В проекте Supabase должен быть включён провайдер **Email** (Authentication → Providers): сессия выдаётся через `admin.generateLink` + `verifyOtp`, письма при этом не отправляются. Срок жизни `auth_date` по умолчанию 24 часа, его можно изменить секретом `TELEGRAM_AUTH_MAX_AGE_SECONDS`. Для Mini App укажите URL приложения в настройках бота.
 
 ### `POST /functions/v1/auth-telegram`
 
-Принимает `{ "initData": "..." }` из Telegram Mini App или `{ "authData": {...} }` (объект или query-строка) из Telegram Login Widget. Возвращает `access_token`, `refresh_token`, `session` и `profile` (включая `ingest_token`).
+- `{ "initData": "..." }` — автоматический вход из Telegram Mini App. Возвращает `access_token`, `refresh_token`, `session` и `profile` (включая `ingest_token`).
+- `{ "action": "init_link" }` — создаёт одноразовую ссылку входа и возвращает `{ "token", "botUrl" }`.
+- `{ "action": "poll_link", "token": "..." }` — проверяет статус ссылки. После подтверждения в боте возвращает `access_token` и `refresh_token` и помечает ссылку использованной.
+
+### `POST /functions/v1/telegram-webhook`
+
+Обрабатывает `/start auth_<token>` от Telegram: создаёт или находит пользователя, сохраняет сессию в `telegram_login_sessions` и отправляет в бот кнопку `Открыть приложение` на `${APP_URL}/login?token=<token>`.
 
 ### `POST /functions/v1/ingest-transaction`
 

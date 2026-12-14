@@ -92,11 +92,6 @@ async function hmacSha256(key: Uint8Array, message: Uint8Array): Promise<Uint8Ar
   return new Uint8Array(signature)
 }
 
-async function sha256(message: Uint8Array): Promise<Uint8Array> {
-  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(message))
-  return new Uint8Array(digest)
-}
-
 function bytesToHex(bytes: Uint8Array): string {
   let result = ''
   for (const byte of bytes) {
@@ -184,49 +179,6 @@ function parseInitData(initData: string): Record<string, string> {
   return data
 }
 
-function parseAuthData(authData: unknown): Record<string, string> {
-  if (typeof authData === 'string') {
-    const trimmed = authData.trim()
-    if (!trimmed) {
-      throw new HttpError(400, 'authData не может быть пустым')
-    }
-
-    if (trimmed.startsWith('{')) {
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(trimmed)
-      } catch {
-        throw new HttpError(400, 'Некорректный JSON в authData')
-      }
-      return toRecord(parsed)
-    }
-
-    const data: Record<string, string> = Object.create(null)
-    const query = trimmed.startsWith('?') ? trimmed.slice(1) : trimmed
-    for (const [key, value] of new URLSearchParams(query)) {
-      data[key] = value
-    }
-    return data
-  }
-
-  return toRecord(authData)
-}
-
-function toRecord(value: unknown): Record<string, string> {
-  if (!isRecord(value)) {
-    throw new HttpError(400, 'authData должен быть объектом или query-строкой')
-  }
-
-  const data: Record<string, string> = Object.create(null)
-  for (const [key, raw] of Object.entries(value)) {
-    if (raw === undefined || raw === null || typeof raw === 'object') {
-      continue
-    }
-    data[key] = String(raw)
-  }
-  return data
-}
-
 async function verifyInitData(initData: string, botToken: string): Promise<TelegramUser> {
   const data = parseInitData(initData)
   const hash = data.hash?.toLowerCase()
@@ -255,23 +207,6 @@ async function verifyInitData(initData: string, botToken: string): Promise<Teleg
   }
 
   return normalizeTelegramUser(user)
-}
-
-async function verifyLoginWidget(authData: Record<string, string>, botToken: string): Promise<TelegramUser> {
-  const hash = authData.hash?.toLowerCase()
-  if (!hash) {
-    throw new HttpError(401, 'В authData отсутствует hash')
-  }
-
-  // Login Widget: secret_key = SHA256(bot_token)
-  const secretKey = await sha256(encoder.encode(botToken))
-  const expectedHash = bytesToHex(await hmacSha256(secretKey, encoder.encode(buildDataCheckString(authData))))
-  if (!timingSafeEqual(expectedHash, hash)) {
-    throw new HttpError(401, 'Подпись authData неверна')
-  }
-
-  assertAuthDateFresh(authData.auth_date)
-  return normalizeTelegramUser(authData)
 }
 
 function isAlreadyRegistered(error: { code?: string; status?: number; message?: string } | null): boolean {
@@ -328,10 +263,100 @@ async function resolveAuthUser(
   return { id: authUser.id, email, hashedToken: link.data.properties.hashed_token }
 }
 
-function generateIngestToken(): string {
+function generateToken(): string {
   const bytes = new Uint8Array(24)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function getBotUsername(): string {
+  const username = getRequiredEnv('TELEGRAM_BOT_USERNAME')
+  return username.startsWith('@') ? username.slice(1) : username
+}
+
+async function initLoginLink(): Promise<Response> {
+  const botUsername = getBotUsername()
+  const token = generateToken()
+  const { error } = await getAdminClient()
+    .from('telegram_login_sessions')
+    .insert({ token, status: 'pending' })
+
+  if (error) {
+    throw new HttpError(500, `Не удалось создать ссылку для входа: ${error.message}`)
+  }
+
+  return json({
+    token,
+    botUrl: `https://t.me/${botUsername}?start=auth_${token}`,
+  })
+}
+
+async function pollLoginLink(rawToken: unknown): Promise<Response> {
+  if (typeof rawToken !== 'string' || rawToken.trim().length === 0) {
+    throw new HttpError(400, 'Передайте token')
+  }
+
+  const token = rawToken.trim()
+  if (token.length > 256) {
+    throw new HttpError(400, 'Некорректный token')
+  }
+
+  const admin = getAdminClient()
+  const now = new Date().toISOString()
+
+  const { data: claimed, error: claimError } = await admin
+    .from('telegram_login_sessions')
+    .update({ status: 'consumed' })
+    .eq('token', token)
+    .eq('status', 'authorized')
+    .gt('expires_at', now)
+    .select('access_token, refresh_token')
+    .maybeSingle()
+
+  if (claimError) {
+    throw new HttpError(500, `Не удалось проверить ссылку: ${claimError.message}`)
+  }
+
+  if (claimed) {
+    const { error: clearError } = await admin
+      .from('telegram_login_sessions')
+      .update({ access_token: null, refresh_token: null })
+      .eq('token', token)
+
+    if (clearError) {
+      console.error('auth-telegram clear session tokens error', clearError)
+    }
+
+    if (typeof claimed.access_token === 'string' && typeof claimed.refresh_token === 'string') {
+      return json({
+        status: 'authorized',
+        access_token: claimed.access_token,
+        refresh_token: claimed.refresh_token,
+      })
+    }
+
+    return json({ status: 'consumed' })
+  }
+
+  const { data: session, error: sessionError } = await admin
+    .from('telegram_login_sessions')
+    .select('status, expires_at')
+    .eq('token', token)
+    .maybeSingle()
+
+  if (sessionError) {
+    throw new HttpError(500, `Не удалось проверить ссылку: ${sessionError.message}`)
+  }
+
+  if (!session) {
+    return json({ status: 'expired' })
+  }
+
+  if (new Date(String(session.expires_at)).getTime() <= Date.now()) {
+    return json({ status: 'expired' })
+  }
+
+  return json({ status: session.status })
 }
 
 async function upsertProfile(
@@ -365,7 +390,7 @@ async function upsertProfile(
   if (!row.ingest_token) {
     const { data: updated, error: updateError } = await admin
       .from('profiles')
-      .update({ ingest_token: generateIngestToken() })
+      .update({ ingest_token: generateToken() })
       .eq('id', authUserId)
       .select('*')
       .single()
@@ -389,8 +414,6 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const botToken = getRequiredEnv('TELEGRAM_BOT_TOKEN')
-
     let parsedBody: unknown
     try {
       parsedBody = await req.json()
@@ -402,14 +425,24 @@ Deno.serve(async (req) => {
       throw new HttpError(400, 'Тело запроса должно быть JSON-объектом')
     }
 
-    let telegramUser: TelegramUser
-    if (typeof parsedBody.initData === 'string' && parsedBody.initData.trim().length > 0) {
-      telegramUser = await verifyInitData(parsedBody.initData, botToken)
-    } else if (parsedBody.authData !== undefined) {
-      telegramUser = await verifyLoginWidget(parseAuthData(parsedBody.authData), botToken)
-    } else {
-      throw new HttpError(400, 'Передайте initData или authData')
+    if (parsedBody.action === 'init_link') {
+      return await initLoginLink()
     }
+
+    if (parsedBody.action === 'poll_link') {
+      return await pollLoginLink(parsedBody.token)
+    }
+
+    if (parsedBody.action !== undefined) {
+      throw new HttpError(400, 'Неизвестное действие')
+    }
+
+    if (typeof parsedBody.initData !== 'string' || parsedBody.initData.trim().length === 0) {
+      throw new HttpError(400, 'Передайте initData или action')
+    }
+
+    const botToken = getRequiredEnv('TELEGRAM_BOT_TOKEN')
+    const telegramUser = await verifyInitData(parsedBody.initData, botToken)
 
     const admin = getAdminClient()
     const { id: authUserId, email, hashedToken } = await resolveAuthUser(admin, telegramUser)
