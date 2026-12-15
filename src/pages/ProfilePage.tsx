@@ -3,10 +3,20 @@
  * - ProfilePage — профиль, ingest_token и локальные настройки безопасности
  */
 
-import { Check, ChevronLeft, Copy, Loader2, LogOut, RefreshCw } from 'lucide-react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Loader2,
+  LogOut,
+  RefreshCw,
+  Smartphone,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SecuritySettings } from '@/modules/lock'
+import { MbankOnboardingSheet } from '@/modules/mbank'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import type { DbProfile } from '@/shared/model/database'
@@ -22,6 +32,7 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [message, setMessage] = useState('')
+  const [mbankOpen, setMbankOpen] = useState(false)
 
   useEffect(() => {
     if (!remote) {
@@ -137,6 +148,25 @@ export function ProfilePage() {
       </div>
 
       {remote ? (
+        <button
+          type="button"
+          onClick={() => setMbankOpen(true)}
+          className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition active:scale-[0.99]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+            <Smartphone size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">Подключить MBANK</span>
+            <span className="mt-0.5 block text-[12px] text-zinc-500">
+              Автоперехват уведомлений на iPhone
+            </span>
+          </span>
+          <ChevronRight size={18} className="shrink-0 text-zinc-500" />
+        </button>
+      ) : null}
+
+      {remote ? (
         <div className="mb-6 rounded-3xl bg-zinc-900 px-4 py-4">
           <p className="text-[13px] font-medium text-zinc-500">Токен для импорта</p>
           <p className="mt-1 text-[13px] leading-relaxed text-zinc-500">
@@ -186,6 +216,18 @@ export function ProfilePage() {
       ) : null}
 
       <SecuritySettings />
+
+      {remote ? (
+        <MbankOnboardingSheet
+          open={mbankOpen}
+          onClose={() => setMbankOpen(false)}
+          onGoToBalance={() => {
+            setMbankOpen(false)
+            navigate('/')
+          }}
+          onProfileChange={setProfile}
+        />
+      ) : null}
     </div>
   )
 }

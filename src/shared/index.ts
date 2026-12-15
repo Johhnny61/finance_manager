@@ -1,6 +1,7 @@
 export { getFinanceAdapter, type FinanceAdapter } from './api/financeAdapter'
 export { isSupabaseConfigured } from './api/env'
 export { subscribeFinanceChanges } from './api/financeEvents'
+export { detectDeviceInfo, type DeviceInfo } from './lib/device'
 export {
   formatDayHeading,
   formatKgs,

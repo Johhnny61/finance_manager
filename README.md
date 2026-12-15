@@ -14,7 +14,7 @@ npm run dev
 ## Supabase
 
 1. Скопируйте `.env.example` в `.env`.
-2. Заполните `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY`.
+2. Заполните `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` и `VITE_IOS_SHORTCUT_URL` (ссылка на шорткат MBANK для iPhone).
 3. Примените `supabase/schema.sql` в проекте Supabase.
 4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime, `telegram_login_sessions` для входа по deep link).
 
