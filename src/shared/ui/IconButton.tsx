@@ -10,7 +10,7 @@ export function IconButton({ className, children, ...props }: IconButtonProps) {
     <button
       type="button"
       className={cn(
-        'flex h-10 w-10 items-center justify-center rounded-full bg-zinc-900 text-white transition active:scale-95',
+        'flex h-10 w-10 items-center justify-center rounded-full bg-zinc-900 text-white transition-transform duration-150 active:scale-[0.97]',
         className,
       )}
       {...props}

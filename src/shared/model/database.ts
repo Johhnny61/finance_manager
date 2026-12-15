@@ -1,12 +1,21 @@
 export type MoneyKind = 'income' | 'expense'
+export type CategoryKind = MoneyKind | 'both'
 
 export interface DbCategory {
   id: string
   name: string
   icon: string
   color: string
-  kind: MoneyKind
+  kind: CategoryKind
+  user_id: string | null
   created_at: string
+}
+
+export interface DbUpdateCategory {
+  name?: string
+  icon?: string
+  color?: string
+  kind?: CategoryKind
 }
 
 export interface DbTransaction {

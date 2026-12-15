@@ -34,12 +34,19 @@ function ensureSeeded(): void {
 
 export function getDemoCategories(): DbCategory[] {
   ensureSeeded()
-  return readJson<DbCategory[]>(CATEGORIES_KEY, DEMO_CATEGORIES)
+  return readJson<DbCategory[]>(CATEGORIES_KEY, DEMO_CATEGORIES).map((category) => ({
+    ...category,
+    user_id: category.user_id ?? null,
+  }))
 }
 
 export function getDemoTransactions(): DbTransaction[] {
   ensureSeeded()
   return readJson<DbTransaction[]>(TRANSACTIONS_KEY, DEMO_TRANSACTIONS)
+}
+
+export function setDemoCategories(rows: DbCategory[]): void {
+  writeJson(CATEGORIES_KEY, rows)
 }
 
 export function setDemoTransactions(rows: DbTransaction[]): void {

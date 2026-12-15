@@ -11,7 +11,7 @@ export function Button({ variant = 'primary', className, children, ...props }: B
     <button
       type="button"
       className={cn(
-        'h-12 w-full rounded-2xl px-4 text-[17px] font-semibold tracking-tight transition active:scale-[0.98] disabled:opacity-40',
+        'h-12 w-full rounded-2xl px-4 text-[17px] font-semibold tracking-tight transition-transform duration-150 active:scale-[0.97] disabled:opacity-40',
         variant === 'primary' && 'bg-white text-black',
         variant === 'secondary' && 'bg-zinc-800 text-white',
         variant === 'danger' && 'bg-red-500/15 text-red-400',

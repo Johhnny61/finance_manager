@@ -16,6 +16,11 @@ body,
   color: #fafafa;
 }
 
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

@@ -7,6 +7,7 @@ interface TransactionListProps {
   transactions: Transaction[]
   categories: Category[]
   onSelect: (transaction: Transaction) => void
+  emptyMessage?: string
 }
 
 function groupByDay(transactions: Transaction[]): Array<{ key: string; items: Transaction[] }> {
@@ -22,14 +23,19 @@ function groupByDay(transactions: Transaction[]): Array<{ key: string; items: Tr
   return [...groups.entries()].map(([key, items]) => ({ key, items }))
 }
 
-export function TransactionList({ transactions, categories, onSelect }: TransactionListProps) {
+export function TransactionList({
+  transactions,
+  categories,
+  onSelect,
+  emptyMessage,
+}: TransactionListProps) {
   const categoryMap = new Map(categories.map((category) => [category.id, category]))
   const groups = groupByDay(transactions)
 
   if (transactions.length === 0) {
     return (
       <div className="rounded-3xl bg-zinc-900 px-5 py-10 text-center text-[15px] text-zinc-500">
-        Операций за этот месяц нет
+        {emptyMessage ?? 'Операций за этот месяц нет'}
       </div>
     )
   }

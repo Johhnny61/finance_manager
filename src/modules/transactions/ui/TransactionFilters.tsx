@@ -22,7 +22,7 @@ export function TransactionFilters({ value, onChange }: TransactionFiltersProps)
           type="button"
           onClick={() => onChange(option.value)}
           className={cn(
-            'h-9 shrink-0 rounded-full px-4 text-[14px] font-semibold transition',
+            'h-9 shrink-0 rounded-full px-4 text-[14px] font-semibold transition-transform duration-150 active:scale-[0.97]',
             value === option.value ? 'bg-white text-black' : 'bg-zinc-900 text-zinc-400',
           )}
         >

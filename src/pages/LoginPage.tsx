@@ -178,7 +178,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-lg flex-col bg-black px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
+    <div className="mx-auto flex min-h-dvh max-w-lg flex-col bg-black px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
       <div className="flex flex-1 flex-col justify-center py-10">
         <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-3xl bg-zinc-900 text-emerald-400">
           <Wallet size={30} strokeWidth={1.8} />
@@ -228,7 +228,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => void handleStart()}
-              className="flex h-14 w-full items-center justify-center gap-3 rounded-3xl bg-[#229ED9] px-4 text-[17px] font-semibold tracking-tight text-white transition active:scale-[0.98]"
+              className="flex h-14 w-full items-center justify-center gap-3 rounded-3xl bg-[#229ED9] px-4 text-[17px] font-semibold tracking-tight text-white transition-transform duration-150 active:scale-[0.97]"
             >
               <Send size={21} strokeWidth={2} />
               Войти через Telegram

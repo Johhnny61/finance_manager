@@ -1,6 +1,7 @@
 import { cn } from '@/shared/lib/cn'
 import type { MoneyKind } from '@/shared/model/database'
 import type { Category } from '../model/types'
+import { filterCategoriesByType } from '../api/categoryService'
 import { CategoryIcon } from './CategoryIcon'
 
 interface CategoryPickerProps {
@@ -11,7 +12,7 @@ interface CategoryPickerProps {
 }
 
 export function CategoryPicker({ categories, kind, value, onChange }: CategoryPickerProps) {
-  const visible = categories.filter((category) => category.kind === kind)
+  const visible = filterCategoriesByType(categories, kind)
 
   return (
     <div className="grid grid-cols-4 gap-2">
@@ -23,7 +24,7 @@ export function CategoryPicker({ categories, kind, value, onChange }: CategoryPi
             type="button"
             onClick={() => onChange(category.id)}
             className={cn(
-              'flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition',
+              'flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-[0.97]',
               selected ? 'bg-zinc-800' : 'bg-transparent',
             )}
           >

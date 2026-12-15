@@ -1,5 +1,5 @@
-export { categoryService } from './api/categoryService'
+export { categoryService, filterCategoriesByType } from './api/categoryService'
 export { useCategories } from './api/useCategories'
-export type { Category } from './model/types'
+export type { Category, UpdateCategoryDTO } from './model/types'
 export { CategoryIcon } from './ui/CategoryIcon'
 export { CategoryPicker } from './ui/CategoryPicker'

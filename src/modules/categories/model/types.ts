@@ -1,10 +1,13 @@
-import type { MoneyKind } from '@/shared/model/database'
+import type { CategoryKind, DbUpdateCategory } from '@/shared/model/database'
 
 export interface Category {
   id: string
   name: string
   icon: string
   color: string
-  kind: MoneyKind
+  kind: CategoryKind
+  user_id: string | null
   created_at: string
 }
+
+export type UpdateCategoryDTO = DbUpdateCategory

@@ -18,14 +18,17 @@ export { cn } from './lib/cn'
 export { Amount } from './ui/Amount'
 export { BottomSheet } from './ui/BottomSheet'
 export { Button } from './ui/Button'
+export { ConfirmDialog } from './ui/ConfirmDialog'
 export { IconButton } from './ui/IconButton'
 export { SegmentedControl } from './ui/SegmentedControl'
 export { Toggle } from './ui/Toggle'
 export type {
+  CategoryKind,
   DbCategory,
   DbCreateTransaction,
   DbProfile,
   DbTransaction,
+  DbUpdateCategory,
   DbUpdateTransaction,
   MoneyKind,
 } from './model/database'

@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useEffectEvent, useState } from 'react'
+import { usePresence } from '@/shared/lib/usePresence'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { lockService } from '../api/lockService'
 import { PinKeypad } from './PinKeypad'
@@ -31,7 +32,7 @@ function stepTitle(mode: PinSetupSheetProps['mode'], step: SetupStep): string {
 }
 
 /** Внутренняя часть шторки: живёт только пока она открыта. */
-function PinSetupSheetContent({ mode, title, onClose, onCompleted }: Omit<PinSetupSheetProps, 'open'>) {
+function PinSetupSheetContent({ open, mode, title, onClose, onCompleted }: PinSetupSheetProps) {
   const [step, setStep] = useState<SetupStep>(mode === 'create' ? 'create' : 'current')
   const [pin, setPin] = useState('')
   const [firstPin, setFirstPin] = useState('')
@@ -125,7 +126,7 @@ function PinSetupSheetContent({ mode, title, onClose, onCompleted }: Omit<PinSet
   }, [])
 
   return (
-    <BottomSheet open title={title ?? stepTitle(mode, step)} onClose={onClose}>
+    <BottomSheet open={open} title={title ?? stepTitle(mode, step)} onClose={onClose}>
       <div className="mb-6 flex justify-center gap-4">
         {Array.from({ length: 4 }, (_, index) => (
           <span
@@ -144,8 +145,9 @@ function PinSetupSheetContent({ mode, title, onClose, onCompleted }: Omit<PinSet
 
 /** Нижняя шторка с клавиатурой для настройки PIN. */
 export function PinSetupSheet({ open, ...props }: PinSetupSheetProps) {
-  if (!open) {
+  const present = usePresence(open)
+  if (!present) {
     return null
   }
-  return <PinSetupSheetContent {...props} />
+  return <PinSetupSheetContent open={open} {...props} />
 }

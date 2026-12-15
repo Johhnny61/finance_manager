@@ -10,4 +10,5 @@ export type {
 export { AddTransactionSheet } from './ui/AddTransactionSheet'
 export { TransactionFilters } from './ui/TransactionFilters'
 export { TransactionList } from './ui/TransactionList'
+export { TransactionEditSheet } from './ui/TransactionEditSheet'
 export { TransactionSheet } from './ui/TransactionSheet'

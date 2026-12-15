@@ -15,7 +15,7 @@ export function SegmentedControl<T extends string>({ value, options, onChange }:
           type="button"
           onClick={() => onChange(option.value)}
           className={cn(
-            'h-10 rounded-xl text-[15px] font-semibold transition',
+            'h-10 rounded-xl text-[15px] font-semibold transition-transform duration-150 active:scale-[0.97]',
             value === option.value ? 'bg-zinc-700 text-white' : 'text-zinc-400',
           )}
         >

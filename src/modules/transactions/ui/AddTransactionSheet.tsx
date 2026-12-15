@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CategoryPicker, type Category } from '@/modules/categories'
 import { fromDatetimeLocalValue, toDatetimeLocalValue } from '@/shared/lib/formatters'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
@@ -14,21 +14,23 @@ interface AddTransactionSheetProps {
 }
 
 export function AddTransactionSheet({ open, categories, onClose }: AddTransactionSheetProps) {
-  const nowValue = useMemo(() => toDatetimeLocalValue(new Date().toISOString()), [open])
   const [kind, setKind] = useState<TransactionKind>('expense')
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [comment, setComment] = useState('')
-  const [occurredAt, setOccurredAt] = useState(nowValue)
+  const [occurredAt, setOccurredAt] = useState(() => toDatetimeLocalValue(new Date().toISOString()))
   const [saving, setSaving] = useState(false)
 
-  const reset = () => {
+  useEffect(() => {
+    if (!open) {
+      return
+    }
     setKind('expense')
     setAmount('')
     setCategoryId(null)
     setComment('')
     setOccurredAt(toDatetimeLocalValue(new Date().toISOString()))
-  }
+  }, [open])
 
   const save = async () => {
     const parsed = Number(amount.replace(/\s/g, '').replace(',', '.'))
@@ -48,7 +50,6 @@ export function AddTransactionSheet({ open, categories, onClose }: AddTransactio
         occurred_at: fromDatetimeLocalValue(occurredAt),
         is_reviewed: Boolean(categoryId),
       })
-      reset()
       onClose()
     } finally {
       setSaving(false)
@@ -56,14 +57,7 @@ export function AddTransactionSheet({ open, categories, onClose }: AddTransactio
   }
 
   return (
-    <BottomSheet
-      open={open}
-      title="Новая операция"
-      onClose={() => {
-        reset()
-        onClose()
-      }}
-    >
+    <BottomSheet open={open} title="Новая операция" onClose={onClose}>
       <SegmentedControl
         value={kind}
         onChange={(next) => {

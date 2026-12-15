@@ -9,17 +9,17 @@ import {
   RefreshCw,
   Smartphone,
   TriangleAlert,
-  X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { getSupabaseClient } from '@/shared/api/supabaseClient'
 import { detectDeviceInfo } from '@/shared/lib/device'
+import { usePresence } from '@/shared/lib/usePresence'
 import type { DbProfile } from '@/shared/model/database'
+import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
-import { IconButton } from '@/shared/ui/IconButton'
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 
 interface MbankOnboardingSheetProps {
   open: boolean
@@ -31,18 +31,21 @@ interface MbankOnboardingSheetProps {
 const SUPPORTED_BANKS = ['MBANK', 'Bakai Bank', 'OptimaBank'] as const
 
 export function MbankOnboardingSheet({ open, ...props }: MbankOnboardingSheetProps) {
-  if (!open) {
+  const present = usePresence(open)
+
+  if (!present) {
     return null
   }
 
-  return <MbankOnboardingContent {...props} />
+  return <MbankOnboardingContent open={open} {...props} />
 }
 
 function MbankOnboardingContent({
+  open,
   onClose,
   onGoToBalance,
   onProfileChange,
-}: Omit<MbankOnboardingSheetProps, 'open'>) {
+}: MbankOnboardingSheetProps) {
   const device = useMemo(() => detectDeviceInfo(), [])
   const isAndroid = useMemo(() => /Android/i.test(navigator.userAgent), [])
   const isLegacyIos = device.isIos && device.iosVersion !== null && device.iosVersion < 27
@@ -55,6 +58,7 @@ function MbankOnboardingContent({
   const [error, setError] = useState('')
   const [synced, setSynced] = useState(false)
   const [showTokenDetails, setShowTokenDetails] = useState(false)
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false)
   const [setupMode, setSetupMode] = useState<'push' | 'fallback'>(() =>
     isLegacyIos ? 'fallback' : 'push',
   )
@@ -194,23 +198,6 @@ function MbankOnboardingContent({
     }
   }, [profile?.id, synced])
 
-  useEffect(() => {
-    const original = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.body.style.overflow = original
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [onClose])
-
   const copyToken = async (message: string): Promise<boolean> => {
     const token = profile?.ingest_token
     if (!token) {
@@ -260,10 +247,7 @@ function MbankOnboardingContent({
   }
 
   const regenerate = async () => {
-    if (!window.confirm('Старый код перестанет работать. Создать новый?')) {
-      return
-    }
-
+    setConfirmRegenerate(false)
     setBusy(true)
     setError('')
     setNotice('')
@@ -280,23 +264,14 @@ function MbankOnboardingContent({
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <button
-        type="button"
-        aria-label="Закрыть"
-        className="absolute inset-0 bg-black/75"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="bank-onboarding-title"
-        className="relative flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-[28px] bg-zinc-900 shadow-2xl"
-      >
-        <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-zinc-700" />
-        <header className="flex items-start justify-between gap-4 px-5 pb-3 pt-3">
-          <div>
+  return (
+    <>
+      <BottomSheet
+        open={open}
+        onClose={onClose}
+        ariaLabelledBy="bank-onboarding-title"
+        title={
+          <div className="pr-10 text-left">
             <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-zinc-500">
               Автозапись операций
             </p>
@@ -314,12 +289,8 @@ function MbankOnboardingContent({
               ))}
             </div>
           </div>
-          <IconButton aria-label="Закрыть" onClick={onClose}>
-            <X size={18} />
-          </IconButton>
-        </header>
-
-        <div className="overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        }
+      >
           {notice ? (
             <p className="mb-3 rounded-2xl bg-emerald-500/10 px-4 py-3 text-[12px] leading-relaxed text-emerald-300">
               {notice}
@@ -368,7 +339,7 @@ function MbankOnboardingContent({
                   type="button"
                   disabled={!profile?.ingest_token || busy || loading}
                   onClick={() => void installShortcut()}
-                  className="mt-3.5 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-[15px] font-semibold leading-snug text-black transition active:scale-[0.98] disabled:opacity-40"
+                  className="mt-3.5 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-[15px] font-semibold leading-snug text-black transition-transform duration-150 active:scale-[0.97] disabled:opacity-40"
                 >
                   {loading ? (
                     <>
@@ -555,7 +526,7 @@ function MbankOnboardingContent({
                           <Button
                             variant="secondary"
                             disabled={busy || !profile}
-                            onClick={() => void regenerate()}
+                            onClick={() => setConfirmRegenerate(true)}
                           >
                             <span className="flex items-center justify-center gap-2 text-[13px]">
                               {busy ? (
@@ -577,17 +548,26 @@ function MbankOnboardingContent({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="mt-4 w-full py-2 text-center text-[13px] font-medium text-zinc-500 transition hover:text-zinc-300"
+                  className="mt-4 w-full py-2 text-center text-[13px] font-medium text-zinc-500 transition-transform duration-150 active:scale-[0.97]"
                 >
                   Настрою позже, пока буду вносить вручную
                 </button>
               ) : null}
             </>
           )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+      </BottomSheet>
+
+      <ConfirmDialog
+        open={confirmRegenerate}
+        title="Создать новый код?"
+        description="Старый код перестанет работать. Его нужно будет заново обновить в приложении «Команды»."
+        confirmLabel="Создать новый"
+        destructive
+        busy={busy}
+        onConfirm={() => void regenerate()}
+        onCancel={() => setConfirmRegenerate(false)}
+      />
+    </>
   )
 }
 

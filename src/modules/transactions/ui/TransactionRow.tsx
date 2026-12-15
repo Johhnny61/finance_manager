@@ -23,7 +23,7 @@ export function TransactionRow({ transaction, category, onClick }: TransactionRo
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 px-1 py-3 text-left active:opacity-70"
+      className="flex w-full items-center gap-3 px-1 py-3 text-left transition-transform duration-150 active:scale-[0.97]"
     >
       <CategoryIcon
         name={category?.icon ?? 'circle-ellipsis'}
