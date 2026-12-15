@@ -89,7 +89,7 @@ export function CategoryPicker({
               onPointerLeave={clearLongPress}
               onContextMenu={(event) => event.preventDefault()}
               className={cn(
-                'flex select-none flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-[0.97]',
+                'flex select-none flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-95',
                 selected ? 'bg-zinc-800' : 'bg-transparent',
               )}
             >
@@ -104,7 +104,7 @@ export function CategoryPicker({
           <button
             type="button"
             onClick={onCreate}
-            className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-[0.97]"
+            className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-95"
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-zinc-600 text-zinc-400">
               <Plus size={18} strokeWidth={2.2} />
@@ -116,7 +116,7 @@ export function CategoryPicker({
           type="button"
           aria-label="Управление категориями"
           onClick={openManager}
-          className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-[0.97]"
+          className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-95"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-zinc-600 text-zinc-400">
             <Settings2 size={18} strokeWidth={2.2} />

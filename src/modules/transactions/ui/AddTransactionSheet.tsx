@@ -1,10 +1,10 @@
 import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
-import { cn } from '@/shared/lib/cn'
 import { fromDatetimeLocalValue, toDatetimeLocalValue } from '@/shared/lib/formatters'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
+import { FadeIn } from '@/shared/ui/FadeIn'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import type { TransactionKind } from '../model/types'
 import {
@@ -21,6 +21,10 @@ interface AddTransactionSheetProps {
   categories: Category[]
   onClose: () => void
   onCategoryCreated?: (category: Category) => void
+  /** Вкладка, с которой открывается шторка. */
+  initialMode?: EntryMode
+  /** Сразу запустить диктовку (или фокус в поле) на вкладке быстрого ввода. */
+  autoStartDictation?: boolean
 }
 
 type EntryMode = 'manual' | 'quick'
@@ -35,8 +39,10 @@ export function AddTransactionSheet({
   categories,
   onClose,
   onCategoryCreated,
+  initialMode = 'manual',
+  autoStartDictation = false,
 }: AddTransactionSheetProps) {
-  const [mode, setMode] = useState<EntryMode>('manual')
+  const [mode, setMode] = useState<EntryMode>(initialMode)
   const [kind, setKind] = useState<TransactionKind>('expense')
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
@@ -46,13 +52,14 @@ export function AddTransactionSheet({
   const [newCategoryOpen, setNewCategoryOpen] = useState(false)
   const [rules, setRules] = useState<CategoryRule[]>([])
   const [autoCategoryId, setAutoCategoryId] = useState<string | null>(null)
+  const [autoDictation, setAutoDictation] = useState(autoStartDictation)
   const manualCategoryRef = useRef(false)
 
   useEffect(() => {
     if (!open) {
       return
     }
-    setMode('manual')
+    setMode(initialMode)
     setKind('expense')
     setAmount('')
     setCategoryId(null)
@@ -60,8 +67,9 @@ export function AddTransactionSheet({
     setOccurredAt(toDatetimeLocalValue(new Date().toISOString()))
     setNewCategoryOpen(false)
     setAutoCategoryId(null)
+    setAutoDictation(autoStartDictation)
     manualCategoryRef.current = false
-  }, [open])
+  }, [autoStartDictation, initialMode, open])
 
   useEffect(() => {
     if (!open) {
@@ -174,25 +182,21 @@ export function AddTransactionSheet({
 
   return (
     <>
-      <BottomSheet open={open} title="Новая операция" onClose={onClose}>
-        <div className="grid grid-cols-2 rounded-2xl bg-zinc-900 p-1">
-          {ENTRY_MODE_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => setMode(option.value)}
-              className={cn(
-                'h-10 rounded-xl px-1 text-[12px] font-semibold leading-tight transition-transform duration-150 active:scale-[0.97] min-[390px]:text-[13px]',
-                mode === option.value ? 'bg-zinc-700 text-white' : 'text-zinc-400',
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+      <BottomSheet open={open} title="Новая операция" onClose={onClose} fullHeight>
+        <SegmentedControl
+          value={mode}
+          onChange={setMode}
+          options={ENTRY_MODE_OPTIONS}
+          compact
+        />
 
         {mode === 'quick' ? (
-          <QuickInputPanel categories={categories} onDone={onClose} />
+          <QuickInputPanel
+            categories={categories}
+            onDone={onClose}
+            autoStart={autoDictation}
+            onAutoStart={() => setAutoDictation(false)}
+          />
         ) : (
           <>
             <div className="mt-4">
@@ -216,13 +220,15 @@ export function AddTransactionSheet({
               />
             </label>
             <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Категория</p>
-            <CategoryPicker
-              categories={categories}
-              kind={kind}
-              value={categoryId}
-              onChange={changeCategory}
-              onCreate={() => setNewCategoryOpen(true)}
-            />
+            <FadeIn key={kind}>
+              <CategoryPicker
+                categories={categories}
+                kind={kind}
+                value={categoryId}
+                onChange={changeCategory}
+                onCreate={() => setNewCategoryOpen(true)}
+              />
+            </FadeIn>
             {autoCategoryId ? (
               <p className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-emerald-400">
                 <Sparkles size={13} />
@@ -231,12 +237,14 @@ export function AddTransactionSheet({
             ) : null}
             <label className="mt-4 block">
               <span className="mb-2 block text-[13px] font-medium text-zinc-500">Дата</span>
-              <input
-                type="datetime-local"
-                value={occurredAt}
-                onChange={(event) => setOccurredAt(event.target.value)}
-                className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none"
-              />
+              <span className="block min-w-0 overflow-hidden rounded-2xl">
+                <input
+                  type="datetime-local"
+                  value={occurredAt}
+                  onChange={(event) => setOccurredAt(event.target.value)}
+                  className="box-border h-12 w-full min-w-0 max-w-full appearance-none rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none"
+                />
+              </span>
             </label>
             <label className="mt-4 block">
               <span className="mb-2 block text-[13px] font-medium text-zinc-500">Комментарий</span>

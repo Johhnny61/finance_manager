@@ -19,6 +19,10 @@ import { transactionService } from '../api/transactionService'
 interface QuickInputPanelProps {
   categories: Category[]
   onDone: () => void
+  /** Сразу запустить диктовку (или поставить фокус в поле ввода). */
+  autoStart?: boolean
+  /** Вызывается один раз, когда автостарт был использован. */
+  onAutoStart?: () => void
 }
 
 interface EditableOperation {
@@ -51,7 +55,12 @@ function toIsoOrNow(value: string): string {
   return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString()
 }
 
-export function QuickInputPanel({ categories, onDone }: QuickInputPanelProps) {
+export function QuickInputPanel({
+  categories,
+  onDone,
+  autoStart = false,
+  onAutoStart,
+}: QuickInputPanelProps) {
   const [text, setText] = useState('')
   const [operations, setOperations] = useState<EditableOperation[]>([])
   const [recognizing, setRecognizing] = useState(false)
@@ -62,6 +71,7 @@ export function QuickInputPanel({ categories, onDone }: QuickInputPanelProps) {
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const baseTextRef = useRef('')
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   const speechSupported = useMemo(
     () => Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition),
@@ -135,6 +145,35 @@ export function QuickInputPanel({ categories, onDone }: QuickInputPanelProps) {
       setListening(false)
     }
   }
+
+  // Автостарт из Speed Dial: сразу диктуем или ставим фокус в поле ввода.
+  // Действие обновляем после каждого рендера, а таймер запускаем один раз.
+  const autoStartActionRef = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    autoStartActionRef.current = () => {
+      if (speechSupported) {
+        toggleListening()
+      } else {
+        textareaRef.current?.focus()
+      }
+      onAutoStart?.()
+    }
+  })
+
+  useEffect(() => {
+    if (!autoStart) {
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      autoStartActionRef.current()
+    }, 320)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [autoStart])
 
   const recognize = async () => {
     if (!text.trim()) {
@@ -263,6 +302,7 @@ export function QuickInputPanel({ categories, onDone }: QuickInputPanelProps) {
       <div className="rounded-3xl bg-black/25 p-3">
         <div className="flex items-start gap-2">
           <textarea
+            ref={textareaRef}
             value={text}
             onChange={(event) => setText(event.target.value)}
             rows={3}
@@ -384,7 +424,7 @@ export function QuickInputPanel({ categories, onDone }: QuickInputPanelProps) {
                         updateOperation(operation.key, { occurredAt: event.target.value })
                       }
                       aria-label="Дата операции"
-                      className="h-9 min-w-0 flex-1 rounded-xl bg-zinc-800 px-2 text-[12px] text-zinc-200 outline-none"
+                      className="box-border h-9 min-w-0 max-w-full flex-1 appearance-none rounded-xl bg-zinc-800 px-2 text-[12px] text-zinc-200 outline-none"
                     />
                   </div>
 

@@ -40,6 +40,21 @@ textarea {
   user-select: text;
 }
 
+/* iOS Safari: datetime-local имеет широкую intrinsic-ширину и вылезает за форму. */
+input[type='datetime-local'] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type='datetime-local']::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

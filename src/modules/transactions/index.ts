@@ -10,6 +10,7 @@ export type {
   UpdateTransactionDTO,
 } from './model/types'
 export { AddTransactionSheet } from './ui/AddTransactionSheet'
+export { QuickAddFab } from './ui/QuickAddFab'
 export { TransactionFilters } from './ui/TransactionFilters'
 export { TransactionList, TransactionListSkeleton } from './ui/TransactionList'
 export { TransactionEditSheet } from './ui/TransactionEditSheet'

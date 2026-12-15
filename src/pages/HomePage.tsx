@@ -3,7 +3,7 @@
  * - HomePage — сводка месяца, выписка за период, детализация по типу, лента операций
  */
 
-import { CalendarRange, Plus, Search, Smartphone, User, X } from 'lucide-react'
+import { CalendarRange, Search, Smartphone, User, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -21,6 +21,7 @@ import { MbankOnboardingSheet } from '@/modules/mbank'
 import { BalanceSheet } from '@/modules/profile'
 import {
   AddTransactionSheet,
+  QuickAddFab,
   TransactionEditSheet,
   TransactionFilters,
   TransactionList,
@@ -66,6 +67,8 @@ export function HomePage() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Transaction | null>(null)
   const [adding, setAdding] = useState(false)
+  const [addingMode, setAddingMode] = useState<'manual' | 'quick'>('manual')
+  const [autoDictation, setAutoDictation] = useState(false)
   const [mbankOpen, setMbankOpen] = useState(false)
   const [statementOpen, setStatementOpen] = useState(false)
   const [breakdownType, setBreakdownType] = useState<MoneyKind | null>(null)
@@ -194,6 +197,23 @@ export function HomePage() {
     setSelected(next)
   }
 
+  const openAddManually = () => {
+    setAddingMode('manual')
+    setAutoDictation(false)
+    setAdding(true)
+  }
+
+  const openAddByVoice = () => {
+    setAddingMode('quick')
+    setAutoDictation(true)
+    setAdding(true)
+  }
+
+  const closeAdd = () => {
+    setAdding(false)
+    setAutoDictation(false)
+  }
+
   return (
     <div className="mx-auto min-h-dvh max-w-lg bg-black px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="mb-6 flex items-end justify-between gap-3">
@@ -297,14 +317,7 @@ export function HomePage() {
         )}
       </div>
 
-      <button
-        type="button"
-        aria-label="Добавить операцию"
-        onClick={() => setAdding(true)}
-        className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-5 flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-xl transition-transform duration-150 active:scale-[0.97]"
-      >
-        <Plus size={28} strokeWidth={2.4} />
-      </button>
+      <QuickAddFab onManual={openAddManually} onVoice={openAddByVoice} />
 
       <TypeBreakdownSheet
         type={breakdownType}
@@ -326,7 +339,9 @@ export function HomePage() {
       <AddTransactionSheet
         open={adding}
         categories={categories}
-        onClose={() => setAdding(false)}
+        initialMode={addingMode}
+        autoStartDictation={autoDictation}
+        onClose={closeAdd}
         onCategoryCreated={addCategory}
       />
       {remote ? (
