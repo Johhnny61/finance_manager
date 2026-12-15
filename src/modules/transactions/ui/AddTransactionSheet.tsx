@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CategoryPicker, type Category } from '@/modules/categories'
+import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
 import { fromDatetimeLocalValue, toDatetimeLocalValue } from '@/shared/lib/formatters'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
@@ -11,15 +11,22 @@ interface AddTransactionSheetProps {
   open: boolean
   categories: Category[]
   onClose: () => void
+  onCategoryCreated?: (category: Category) => void
 }
 
-export function AddTransactionSheet({ open, categories, onClose }: AddTransactionSheetProps) {
+export function AddTransactionSheet({
+  open,
+  categories,
+  onClose,
+  onCategoryCreated,
+}: AddTransactionSheetProps) {
   const [kind, setKind] = useState<TransactionKind>('expense')
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [occurredAt, setOccurredAt] = useState(() => toDatetimeLocalValue(new Date().toISOString()))
   const [saving, setSaving] = useState(false)
+  const [newCategoryOpen, setNewCategoryOpen] = useState(false)
 
   useEffect(() => {
     if (!open) {
@@ -30,6 +37,7 @@ export function AddTransactionSheet({ open, categories, onClose }: AddTransactio
     setCategoryId(null)
     setComment('')
     setOccurredAt(toDatetimeLocalValue(new Date().toISOString()))
+    setNewCategoryOpen(false)
   }, [open])
 
   const save = async () => {
@@ -57,51 +65,68 @@ export function AddTransactionSheet({ open, categories, onClose }: AddTransactio
   }
 
   return (
-    <BottomSheet open={open} title="Новая операция" onClose={onClose}>
-      <SegmentedControl
-        value={kind}
-        onChange={(next) => {
-          setKind(next)
-          setCategoryId(null)
+    <>
+      <BottomSheet open={open} title="Новая операция" onClose={onClose}>
+        <SegmentedControl
+          value={kind}
+          onChange={(next) => {
+            setKind(next)
+            setCategoryId(null)
+          }}
+          options={[
+            { value: 'expense', label: 'Расход' },
+            { value: 'income', label: 'Приход' },
+          ]}
+        />
+        <label className="mt-4 block">
+          <span className="mb-2 block text-[13px] font-medium text-zinc-500">Сумма, сом</span>
+          <input
+            inputMode="decimal"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            placeholder="0"
+            className="h-16 w-full rounded-2xl bg-zinc-800 px-4 text-[32px] font-bold tabular-nums text-white outline-none placeholder:text-zinc-700"
+          />
+        </label>
+        <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Категория</p>
+        <CategoryPicker
+          categories={categories}
+          kind={kind}
+          value={categoryId}
+          onChange={setCategoryId}
+          onCreate={() => setNewCategoryOpen(true)}
+        />
+        <label className="mt-4 block">
+          <span className="mb-2 block text-[13px] font-medium text-zinc-500">Дата</span>
+          <input
+            type="datetime-local"
+            value={occurredAt}
+            onChange={(event) => setOccurredAt(event.target.value)}
+            className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none"
+          />
+        </label>
+        <label className="mt-4 block">
+          <span className="mb-2 block text-[13px] font-medium text-zinc-500">Комментарий</span>
+          <input
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+            placeholder="Необязательно"
+            className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
+          />
+        </label>
+        <Button className="mt-5" onClick={() => void save()} disabled={saving || amount.trim().length === 0}>
+          Добавить
+        </Button>
+      </BottomSheet>
+      <NewCategorySheet
+        open={newCategoryOpen}
+        kind={kind}
+        onClose={() => setNewCategoryOpen(false)}
+        onCreated={(category) => {
+          setCategoryId(category.id)
+          onCategoryCreated?.(category)
         }}
-        options={[
-          { value: 'expense', label: 'Расход' },
-          { value: 'income', label: 'Приход' },
-        ]}
       />
-      <label className="mt-4 block">
-        <span className="mb-2 block text-[13px] font-medium text-zinc-500">Сумма, сом</span>
-        <input
-          inputMode="decimal"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-          placeholder="0"
-          className="h-16 w-full rounded-2xl bg-zinc-800 px-4 text-[32px] font-bold tabular-nums text-white outline-none placeholder:text-zinc-700"
-        />
-      </label>
-      <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Категория</p>
-      <CategoryPicker categories={categories} kind={kind} value={categoryId} onChange={setCategoryId} />
-      <label className="mt-4 block">
-        <span className="mb-2 block text-[13px] font-medium text-zinc-500">Дата</span>
-        <input
-          type="datetime-local"
-          value={occurredAt}
-          onChange={(event) => setOccurredAt(event.target.value)}
-          className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none"
-        />
-      </label>
-      <label className="mt-4 block">
-        <span className="mb-2 block text-[13px] font-medium text-zinc-500">Комментарий</span>
-        <input
-          value={comment}
-          onChange={(event) => setComment(event.target.value)}
-          placeholder="Необязательно"
-          className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
-        />
-      </label>
-      <Button className="mt-5" onClick={() => void save()} disabled={saving || amount.trim().length === 0}>
-        Добавить
-      </Button>
-    </BottomSheet>
+    </>
   )
 }

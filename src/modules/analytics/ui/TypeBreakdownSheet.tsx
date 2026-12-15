@@ -1,0 +1,351 @@
+/**
+ * Карта файла:
+ * - TypeBreakdownSheet — детализация прихода/расхода за месяц с кольцевой диаграммой
+ */
+
+import { Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import type { Category } from '@/modules/categories'
+import { TransactionList, useTransactions, type Transaction } from '@/modules/transactions'
+import { cn } from '@/shared/lib/cn'
+import { formatKgsPlain, formatMonthTitle } from '@/shared/lib/formatters'
+import { usePresence } from '@/shared/lib/usePresence'
+import type { MoneyKind } from '@/shared/model/database'
+import { BottomSheet } from '@/shared/ui/BottomSheet'
+import type { CategoryShare, MonthlySummary } from '../model/types'
+
+const DONUT_SIZE = 180
+const DONUT_STROKE = 16
+const DONUT_RADIUS = 68
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS
+
+interface TypeBreakdownSheetProps {
+  type: MoneyKind | null
+  year: number
+  month: number
+  summary: MonthlySummary | null
+  categories: Category[]
+  onClose: () => void
+  onSelectTransaction?: (transaction: Transaction) => void
+}
+
+interface TypeBreakdownContentProps extends Omit<TypeBreakdownSheetProps, 'type'> {
+  type: MoneyKind
+  open: boolean
+}
+
+function transactionCategoryKey(transaction: Transaction): string {
+  if (transaction.category_id) {
+    return transaction.category_id
+  }
+  return `name:${(transaction.category_name ?? '').trim() || 'Без категории'}`
+}
+
+function shareCategoryKey(item: CategoryShare): string {
+  if (item.category_id) {
+    return item.category_id
+  }
+  return `name:${item.category_name.trim() || 'Без категории'}`
+}
+
+export function TypeBreakdownSheet(props: TypeBreakdownSheetProps) {
+  const { type, ...rest } = props
+  const open = type !== null
+  const present = usePresence(open)
+  const [lastType, setLastType] = useState<MoneyKind>(type ?? 'expense')
+
+  useEffect(() => {
+    if (type) {
+      setLastType(type)
+    }
+  }, [type])
+
+  if (!present) {
+    return null
+  }
+
+  return <TypeBreakdownContent {...rest} type={type ?? lastType} open={open} />
+}
+
+function TypeBreakdownContent({
+  open,
+  type,
+  year,
+  month,
+  summary,
+  categories,
+  onClose,
+  onSelectTransaction,
+}: TypeBreakdownContentProps) {
+  const { transactions, loading } = useTransactions({ year, month, filter: type })
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+
+  const breakdown = useMemo(
+    () =>
+      type === 'income' ? (summary?.byIncomeCategory ?? []) : (summary?.byCategory ?? []),
+    [summary, type],
+  )
+  const total = type === 'income' ? summary?.income ?? 0 : summary?.expense ?? 0
+  const categoryById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
+  )
+
+  const selectedCategoryName = useMemo(() => {
+    if (!selectedCategory) {
+      return null
+    }
+    return breakdown.find((item) => shareCategoryKey(item) === selectedCategory)?.category_name ?? null
+  }, [breakdown, selectedCategory])
+
+  useEffect(() => {
+    if (selectedCategory && !breakdown.some((item) => shareCategoryKey(item) === selectedCategory)) {
+      setSelectedCategory(null)
+    }
+  }, [breakdown, selectedCategory])
+
+  const filteredTransactions = useMemo(() => {
+    const query = search.trim().toLowerCase()
+
+    return transactions.filter((transaction) => {
+      if (selectedCategory && transactionCategoryKey(transaction) !== selectedCategory) {
+        return false
+      }
+      if (!query) {
+        return true
+      }
+
+      const categoryName =
+        (transaction.category_id ? categoryById.get(transaction.category_id)?.name : undefined) ??
+        transaction.category_name ??
+        ''
+
+      return (
+        transaction.comment.toLowerCase().includes(query) ||
+        categoryName.toLowerCase().includes(query)
+      )
+    })
+  }, [categoryById, search, selectedCategory, transactions])
+
+  const typeLabel = type === 'income' ? 'Приход' : 'Расход'
+  const monthLabel = formatMonthTitle(year, month).toLocaleLowerCase('ru-RU')
+  const showTransactionsSection = loading || transactions.length > 0
+
+  return (
+    <BottomSheet open={open} title={`${typeLabel} за ${monthLabel}`} onClose={onClose}>
+      <div className="rounded-3xl bg-black/25 px-4 pb-4 pt-5">
+        <div className="relative mx-auto flex h-44 w-44 items-center justify-center">
+          <DonutChart items={breakdown} total={total} />
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4">
+            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+              {typeLabel}
+            </span>
+            <span className="mt-1 max-w-[112px] text-center text-[15px] font-bold leading-tight tabular-nums text-white">
+              {formatKgsPlain(total)}
+            </span>
+          </div>
+        </div>
+
+        {breakdown.length === 0 ? (
+          <p className="mt-1 text-center text-[13px] text-zinc-500">
+            Операций за этот месяц нет
+          </p>
+        ) : (
+          <>
+            <p className="mt-1 text-center text-[11px] text-zinc-500">
+              Нажмите на категорию, чтобы отфильтровать список
+            </p>
+            <div className="mt-4 space-y-1.5">
+              {breakdown.map((item) => {
+                const key = shareCategoryKey(item)
+                const selected = selectedCategory === key
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setSelectedCategory((current) => (current === key ? null : key))}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-transform duration-150 active:scale-[0.97]',
+                      selected ? 'bg-zinc-800' : 'bg-black/20',
+                    )}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-zinc-100">
+                      {item.category_name}
+                    </span>
+                    <span className="w-10 shrink-0 text-right text-[13px] tabular-nums text-zinc-400">
+                      {Math.round(item.share * 100)}%
+                    </span>
+                    <span className="shrink-0 text-right text-[14px] font-semibold tabular-nums text-zinc-200">
+                      {formatKgsPlain(item.amount)}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {showTransactionsSection ? (
+        <div className="mt-5">
+          <div className="relative">
+            <Search
+              size={16}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Поиск по комментарию или категории"
+              className="h-11 w-full rounded-2xl bg-zinc-800 pl-10 pr-10 text-[16px] text-white outline-none placeholder:text-zinc-600"
+            />
+            {search ? (
+              <button
+                type="button"
+                aria-label="Очистить поиск"
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-zinc-700 text-zinc-300 transition-transform duration-150 active:scale-[0.97]"
+              >
+                <X size={14} />
+              </button>
+            ) : null}
+          </div>
+
+          {selectedCategory ? (
+            <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-zinc-800/70 px-3 py-2 text-[12px]">
+              <span className="min-w-0 truncate text-zinc-300">
+                Категория: {selectedCategoryName ?? 'выбрана'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedCategory(null)}
+                className="shrink-0 font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
+              >
+                Сбросить
+              </button>
+            </div>
+          ) : null}
+
+          <div className="mt-4">
+            {loading ? (
+              <div className="h-40 rounded-3xl bg-zinc-900" />
+            ) : (
+              <TransactionList
+                transactions={filteredTransactions}
+                categories={categories}
+                onSelect={(transaction) => onSelectTransaction?.(transaction)}
+                emptyMessage={
+                  search.trim() || selectedCategory
+                    ? 'По выбранным условиям ничего не найдено'
+                    : `Операций (${type === 'income' ? 'прихода' : 'расхода'}) за этот месяц нет`
+                }
+              />
+            )}
+          </div>
+        </div>
+      ) : null}
+    </BottomSheet>
+  )
+}
+
+interface DonutChartProps {
+  items: CategoryShare[]
+  total: number
+}
+
+interface DonutSegment {
+  key: string
+  color: string
+  length: number
+  angle: number
+  delay: number
+}
+
+function DonutChart({ items, total }: DonutChartProps) {
+  const [animated, setAnimated] = useState(false)
+
+  useEffect(() => {
+    let secondFrame = 0
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        setAnimated(true)
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(firstFrame)
+      if (secondFrame) {
+        window.cancelAnimationFrame(secondFrame)
+      }
+    }
+  }, [])
+
+  const positiveItems = items.filter((item) => item.amount > 0)
+  const sum = total > 0 ? total : positiveItems.reduce((acc, item) => acc + item.amount, 0)
+  const visualGap = 3.5
+  const reservedGap = positiveItems.length > 1 ? DONUT_STROKE + visualGap : 0
+
+  const segments = positiveItems.reduce<{ list: DonutSegment[]; cumulative: number }>(
+    (acc, item, index) => {
+      const rawLength = sum > 0 ? (item.amount / sum) * DONUT_CIRCUMFERENCE : 0
+      const length =
+        positiveItems.length > 1
+          ? Math.max(rawLength - reservedGap, 0.5)
+          : Math.max(rawLength, 0)
+      const start = acc.cumulative + (positiveItems.length > 1 ? reservedGap / 2 : 0)
+      acc.cumulative += rawLength
+      acc.list.push({
+        key: `${shareCategoryKey(item)}-${index}`,
+        color: item.color,
+        length,
+        angle: (start / DONUT_CIRCUMFERENCE) * 360,
+        delay: Math.min(index, 8) * 70,
+      })
+      return acc
+    },
+    { list: [], cumulative: 0 },
+  ).list
+
+  return (
+    <svg
+      viewBox={`0 0 ${DONUT_SIZE} ${DONUT_SIZE}`}
+      className="h-44 w-44 -rotate-90"
+      aria-hidden="true"
+    >
+      <circle
+        cx={DONUT_SIZE / 2}
+        cy={DONUT_SIZE / 2}
+        r={DONUT_RADIUS}
+        fill="none"
+        stroke="#27272a"
+        strokeWidth={DONUT_STROKE}
+      />
+      {segments.map((segment) => (
+        <circle
+          key={segment.key}
+          cx={DONUT_SIZE / 2}
+          cy={DONUT_SIZE / 2}
+          r={DONUT_RADIUS}
+          fill="none"
+          stroke={segment.color}
+          strokeWidth={DONUT_STROKE}
+          strokeLinecap="round"
+          strokeDasharray={`${DONUT_CIRCUMFERENCE} ${DONUT_CIRCUMFERENCE}`}
+          transform={`rotate(${segment.angle} ${DONUT_SIZE / 2} ${DONUT_SIZE / 2})`}
+          style={{
+            strokeDashoffset: animated
+              ? DONUT_CIRCUMFERENCE - segment.length
+              : DONUT_CIRCUMFERENCE,
+            transition: `stroke-dashoffset 700ms cubic-bezier(0.32, 0.72, 0, 1) ${segment.delay}ms`,
+          }}
+        />
+      ))}
+    </svg>
+  )
+}

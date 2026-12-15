@@ -12,8 +12,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.svg', 'icons/icon-192.svg', 'icons/icon-512.svg'],
       manifest: {
-        name: 'Финансы',
-        short_name: 'Финансы',
+        name: 'Мои финансы',
+        short_name: 'Мои финансы',
         description: 'Учёт личных финансов в сомах (KGS)',
         lang: 'ru',
         theme_color: '#000000',

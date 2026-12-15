@@ -8,13 +8,18 @@ import {
   CircleEllipsis,
   Clapperboard,
   Coffee,
+  Dumbbell,
+  Gift,
   HeartPulse,
   HelpCircle,
   Home,
   Laptop,
   Layers,
+  Plane,
   ShoppingBag,
   ShoppingCart,
+  Smartphone,
+  Sparkles,
   Tag,
   Utensils,
   Wallet,
@@ -43,6 +48,40 @@ const ICONS: Record<string, LucideIcon> = {
   clapperboard: Clapperboard,
   'heart-pulse': HeartPulse,
   'circle-ellipsis': CircleEllipsis,
+  dumbbell: Dumbbell,
+  smartphone: Smartphone,
+  gift: Gift,
+  plane: Plane,
+  sparkles: Sparkles,
+}
+
+export interface CategoryIconChoice {
+  name: string
+  label: string
+}
+
+/** Набор иконок для выбора при создании пользовательской категории. */
+export const CATEGORY_ICON_CHOICES: readonly CategoryIconChoice[] = [
+  { name: 'utensils', label: 'Еда' },
+  { name: 'coffee', label: 'Кофе' },
+  { name: 'shopping-bag', label: 'Покупки' },
+  { name: 'car', label: 'Машина' },
+  { name: 'plane', label: 'Путешествия' },
+  { name: 'home', label: 'Дом' },
+  { name: 'smartphone', label: 'Связь' },
+  { name: 'heart-pulse', label: 'Здоровье' },
+  { name: 'dumbbell', label: 'Спорт' },
+  { name: 'gift', label: 'Подарки' },
+  { name: 'sparkles', label: 'Красота' },
+  { name: 'briefcase', label: 'Работа' },
+  { name: 'wallet', label: 'Финансы' },
+  { name: 'banknote', label: 'Доход' },
+  { name: 'clapperboard', label: 'Развлечения' },
+  { name: 'tag', label: 'Другое' },
+]
+
+export function getCategoryIcon(name: string): LucideIcon {
+  return ICONS[(name ?? '').trim().toLowerCase()] ?? Tag
 }
 
 interface CategoryIconProps {
@@ -52,8 +91,7 @@ interface CategoryIconProps {
 }
 
 export function CategoryIcon({ name, color, size = 18 }: CategoryIconProps) {
-  const normalized = (name ?? '').trim().toLowerCase()
-  const Icon = ICONS[normalized] ?? Tag
+  const Icon = getCategoryIcon(name)
 
   return (
     <span

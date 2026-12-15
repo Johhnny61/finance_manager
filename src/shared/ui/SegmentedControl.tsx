@@ -7,8 +7,11 @@ interface SegmentedControlProps<T extends string> {
 }
 
 export function SegmentedControl<T extends string>({ value, options, onChange }: SegmentedControlProps<T>) {
+  const columnsClass =
+    options.length >= 4 ? 'grid-cols-4' : options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+
   return (
-    <div className="grid grid-cols-2 rounded-2xl bg-zinc-900 p-1">
+    <div className={cn('grid rounded-2xl bg-zinc-900 p-1', columnsClass)}>
       {options.map((option) => (
         <button
           key={option.value}

@@ -1,6 +1,6 @@
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import type { MoneyKind } from '@/shared/model/database'
-import type { Category, UpdateCategoryDTO } from '../model/types'
+import type { Category, CreateCategoryDTO, UpdateCategoryDTO } from '../model/types'
 
 interface ListCategoriesParams {
   userId?: string
@@ -33,6 +33,29 @@ export const categoryService = {
     const rows = await getFinanceAdapter().listCategories(params?.userId)
     const scoped = params?.txType ? filterCategoriesByType(rows, params.txType) : rows
     return dedupeCategories(scoped)
+  },
+
+  async create(input: CreateCategoryDTO): Promise<Category> {
+    const name = input.name.trim()
+    if (!name) {
+      throw new Error('Введите название категории')
+    }
+
+    const categories = await categoryService.list({ userId: input.userId })
+    const duplicate = categories.some(
+      (category) => category.name.trim().toLowerCase() === name.toLowerCase(),
+    )
+    if (duplicate) {
+      throw new Error('Категория с таким названием уже есть')
+    }
+
+    return getFinanceAdapter().createCategory({
+      name,
+      icon: input.icon,
+      color: input.color,
+      kind: input.kind,
+      ...(input.userId ? { user_id: input.userId } : {}),
+    })
   },
 
   async update(id: string, payload: UpdateCategoryDTO): Promise<Category> {

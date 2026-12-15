@@ -11,6 +11,14 @@ export interface DbCategory {
   created_at: string
 }
 
+export interface DbCreateCategory {
+  name: string
+  icon: string
+  color: string
+  kind: MoneyKind
+  user_id?: string
+}
+
 export interface DbUpdateCategory {
   name?: string
   icon?: string
@@ -37,8 +45,15 @@ export interface DbProfile {
   first_name: string | null
   avatar_url: string | null
   ingest_token: string
+  initial_balance: number
+  initial_balance_set: boolean
   created_at: string
   updated_at: string
+}
+
+export interface DbUpdateProfile {
+  initial_balance?: number
+  initial_balance_set?: boolean
 }
 
 export interface DbCreateTransaction {

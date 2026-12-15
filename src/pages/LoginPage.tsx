@@ -184,11 +184,11 @@ export function LoginPage() {
           <Wallet size={30} strokeWidth={1.8} />
         </div>
         <p className="text-[13px] font-medium uppercase tracking-[0.14em] text-zinc-500">
-          Личные финансы
+          Учёт доходов и расходов
         </p>
-        <h1 className="mt-2 text-[42px] font-bold tracking-tight">Сомы</h1>
+        <h1 className="mt-2 text-[38px] font-bold tracking-tight">Мои финансы</h1>
         <p className="mt-4 max-w-sm text-[16px] leading-relaxed text-zinc-400">
-          Учёт расходов и доходов в сомах. Войдите через Telegram, чтобы синхронизировать операции
+          Расходы и доходы в сомах. Войдите через Telegram, чтобы синхронизировать операции
           между устройствами и получать их из банковских уведомлений.
         </p>
       </div>

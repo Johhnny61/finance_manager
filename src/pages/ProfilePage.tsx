@@ -3,13 +3,15 @@
  * - ProfilePage — профиль и локальные настройки безопасности
  */
 
-import { ChevronLeft, ChevronRight, Loader2, LogOut, Smartphone } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, LogOut, Smartphone, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SecuritySettings } from '@/modules/lock'
 import { MbankOnboardingSheet } from '@/modules/mbank'
+import { BalanceSheet } from '@/modules/profile'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { formatKgsPlain } from '@/shared/lib/formatters'
 import type { DbProfile } from '@/shared/model/database'
 import { Button } from '@/shared/ui/Button'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
@@ -20,17 +22,14 @@ export function ProfilePage() {
   const navigate = useNavigate()
   const remote = isSupabaseConfigured()
   const [profile, setProfile] = useState<DbProfile | null>(null)
-  const [loading, setLoading] = useState(remote)
+  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [mbankOpen, setMbankOpen] = useState(false)
+  const [balanceOpen, setBalanceOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
 
   useEffect(() => {
-    if (!remote) {
-      return
-    }
-
     let active = true
 
     void (async () => {
@@ -109,6 +108,27 @@ export function ProfilePage() {
         )}
       </div>
 
+      <button
+        type="button"
+        disabled={loading || !profile}
+        onClick={() => setBalanceOpen(true)}
+        className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
+          <Wallet size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">Начальный баланс</span>
+          <span className="mt-0.5 block text-[12px] text-zinc-500">
+            Сумма на счетах при старте учёта
+          </span>
+        </span>
+        <span className="shrink-0 text-[14px] font-semibold tabular-nums text-zinc-200">
+          {loading ? '…' : profile ? formatKgsPlain(profile.initial_balance) : '—'}
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-zinc-500" />
+      </button>
+
       {remote ? (
         <button
           type="button"
@@ -172,6 +192,14 @@ export function ProfilePage() {
         busy={busy}
         onConfirm={() => void signOut()}
         onCancel={() => setConfirmSignOut(false)}
+      />
+
+      <BalanceSheet
+        open={balanceOpen}
+        mode="edit"
+        initialBalance={profile?.initial_balance ?? 0}
+        onClose={() => setBalanceOpen(false)}
+        onSaved={(next) => setProfile(next)}
       />
     </div>
   )

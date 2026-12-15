@@ -159,7 +159,7 @@ export function LockScreen({ settings }: LockScreenProps) {
   return (
     <div className="fixed inset-0 z-[100] flex flex-col bg-black px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="flex flex-1 flex-col items-center justify-center">
-        <p className="text-[13px] font-medium text-zinc-500">Финансы</p>
+        <p className="text-[13px] font-medium text-zinc-500">Мои финансы</p>
         <h1 className="mt-1 text-[28px] font-bold tracking-tight">Введите код</h1>
 
         <div

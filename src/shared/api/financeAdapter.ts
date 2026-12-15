@@ -1,15 +1,19 @@
 import type {
   DbCategory,
+  DbCreateCategory,
   DbCreateTransaction,
   DbProfile,
   DbTransaction,
   DbUpdateCategory,
+  DbUpdateProfile,
   DbUpdateTransaction,
 } from '@/shared/model/database'
 import {
   getDemoCategories,
+  getDemoProfile,
   getDemoTransactions,
   setDemoCategories,
+  setDemoProfile,
   setDemoTransactions,
 } from './demoStore'
 import { isSupabaseConfigured } from './env'
@@ -18,6 +22,7 @@ import { getSupabaseClient } from './supabaseClient'
 
 export interface FinanceAdapter {
   listCategories(userId?: string): Promise<DbCategory[]>
+  createCategory(payload: DbCreateCategory): Promise<DbCategory>
   updateCategory(id: string, payload: DbUpdateCategory): Promise<DbCategory>
   deleteCategory(id: string): Promise<void>
   listTransactions(): Promise<DbTransaction[]>
@@ -25,6 +30,7 @@ export interface FinanceAdapter {
   updateTransaction(id: string, payload: DbUpdateTransaction): Promise<DbTransaction>
   deleteTransaction(id: string): Promise<void>
   getProfile(): Promise<DbProfile | null>
+  updateProfile(payload: DbUpdateProfile): Promise<DbProfile>
   regenerateIngestToken(): Promise<DbProfile>
   signOut(): Promise<void>
 }
@@ -67,6 +73,9 @@ function mapCategoryRow(row: Record<string, unknown>): DbCategory {
 
 function mapProfileRow(row: Record<string, unknown>): DbProfile {
   const telegramId = row.telegram_id
+  const balanceRaw = row.initial_balance
+  const parsedBalance =
+    typeof balanceRaw === 'number' ? balanceRaw : Number(balanceRaw ?? 0)
 
   return {
     id: String(row.id),
@@ -75,6 +84,8 @@ function mapProfileRow(row: Record<string, unknown>): DbProfile {
     first_name: typeof row.first_name === 'string' ? row.first_name : null,
     avatar_url: typeof row.avatar_url === 'string' ? row.avatar_url : null,
     ingest_token: typeof row.ingest_token === 'string' ? row.ingest_token : '',
+    initial_balance: Number.isFinite(parsedBalance) ? parsedBalance : 0,
+    initial_balance_set: row.initial_balance_set === true,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at ?? row.created_at),
   }
@@ -88,6 +99,19 @@ function generateIngestToken(): string {
 const demoAdapter: FinanceAdapter = {
   async listCategories() {
     return getDemoCategories()
+  },
+  async createCategory(payload) {
+    const row: DbCategory = {
+      id: crypto.randomUUID(),
+      name: payload.name,
+      icon: payload.icon,
+      color: payload.color,
+      kind: payload.kind,
+      user_id: payload.user_id ?? 'demo-user',
+      created_at: new Date().toISOString(),
+    }
+    setDemoCategories([...getDemoCategories(), row])
+    return row
   },
   async updateCategory(id, payload) {
     const rows = getDemoCategories()
@@ -137,7 +161,17 @@ const demoAdapter: FinanceAdapter = {
     setDemoTransactions(getDemoTransactions().filter((row) => row.id !== id))
   },
   async getProfile() {
-    return null
+    return getDemoProfile()
+  },
+  async updateProfile(payload) {
+    const next: DbProfile = {
+      ...getDemoProfile(),
+      ...payload,
+      updated_at: new Date().toISOString(),
+    }
+    setDemoProfile(next)
+    notifyFinanceChanges()
+    return next
   },
   async regenerateIngestToken() {
     throw new Error('Доступно только при подключённом Supabase')
@@ -168,6 +202,41 @@ const supabaseAdapter: FinanceAdapter = {
     }
 
     return (data ?? []).map((row) => mapCategoryRow(row as Record<string, unknown>))
+  },
+  async createCategory(payload) {
+    const supabase = getSupabaseClient()
+    let userId = payload.user_id
+
+    if (!userId) {
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError) {
+        throw authError
+      }
+      userId = authData.user?.id
+    }
+
+    if (!userId) {
+      throw new Error('Требуется авторизация')
+    }
+
+    const { data, error } = await supabase
+      .from('categories')
+      .insert({
+        name: payload.name,
+        icon: payload.icon,
+        color: payload.color,
+        kind: payload.kind,
+        user_id: userId,
+      })
+      .select('*')
+      .single()
+
+    if (error || !data) {
+      throw error ?? new Error('Не удалось создать категорию')
+    }
+
+    notifyFinanceChanges()
+    return mapCategoryRow(data as Record<string, unknown>)
   },
   async updateCategory(id, payload) {
     const { data, error } = await getSupabaseClient()
@@ -271,6 +340,27 @@ const supabaseAdapter: FinanceAdapter = {
     }
 
     return data ? mapProfileRow(data as Record<string, unknown>) : null
+  },
+  async updateProfile(payload) {
+    const supabase = getSupabaseClient()
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError || !authData.user) {
+      throw authError ?? new Error('Требуется авторизация')
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(payload)
+      .eq('id', authData.user.id)
+      .select('*')
+      .single()
+
+    if (error || !data) {
+      throw error ?? new Error('Не удалось сохранить профиль')
+    }
+
+    notifyFinanceChanges()
+    return mapProfileRow(data as Record<string, unknown>)
   },
   async regenerateIngestToken() {
     const supabase = getSupabaseClient()

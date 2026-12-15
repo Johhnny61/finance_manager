@@ -1,4 +1,4 @@
-export interface CategoryExpenseShare {
+export interface CategoryShare {
   category_id: string | null
   category_name: string
   color: string
@@ -6,11 +6,14 @@ export interface CategoryExpenseShare {
   share: number
 }
 
+export type CategoryExpenseShare = CategoryShare
+
 export interface MonthlySummary {
   year: number
   month: number
   income: number
   expense: number
   balance: number
-  byCategory: CategoryExpenseShare[]
+  byCategory: CategoryShare[]
+  byIncomeCategory: CategoryShare[]
 }

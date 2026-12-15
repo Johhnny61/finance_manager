@@ -25,10 +25,12 @@ export { Toggle } from './ui/Toggle'
 export type {
   CategoryKind,
   DbCategory,
+  DbCreateCategory,
   DbCreateTransaction,
   DbProfile,
   DbTransaction,
   DbUpdateCategory,
+  DbUpdateProfile,
   DbUpdateTransaction,
   MoneyKind,
 } from './model/database'

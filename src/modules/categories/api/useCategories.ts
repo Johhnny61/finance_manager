@@ -5,7 +5,11 @@ import type { MoneyKind } from '@/shared/model/database'
 import type { Category } from '../model/types'
 import { categoryService } from './categoryService'
 
-export function useCategories(txType?: MoneyKind): { categories: Category[]; loading: boolean } {
+export function useCategories(txType?: MoneyKind): {
+  categories: Category[]
+  loading: boolean
+  addCategory: (category: Category) => void
+} {
   const { session } = useAuthSession()
   const userId = session?.user.id
   const [categories, setCategories] = useState<Category[]>([])
@@ -17,6 +21,12 @@ export function useCategories(txType?: MoneyKind): { categories: Category[]; loa
     setLoading(false)
   }, [txType, userId])
 
+  const addCategory = useCallback((category: Category) => {
+    setCategories((current) =>
+      current.some((item) => item.id === category.id) ? current : [...current, category],
+    )
+  }, [])
+
   useEffect(() => {
     void refresh()
     return subscribeFinanceChanges(() => {
@@ -24,5 +34,5 @@ export function useCategories(txType?: MoneyKind): { categories: Category[]; loa
     })
   }, [refresh])
 
-  return { categories, loading }
+  return { categories, loading, addCategory }
 }

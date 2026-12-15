@@ -60,7 +60,7 @@ export async function registerPlatformCredential(existingUserId: string | null):
     publicKey: {
       challenge: toArrayBuffer(randomBytes(32)),
       rp: {
-        name: 'Финансы',
+        name: 'Мои финансы',
         id: window.location.hostname,
       },
       user: {

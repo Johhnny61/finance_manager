@@ -1,14 +1,22 @@
 /**
  * Карта файла:
- * - HomePage — сводка месяца, лента операций, поиск, переход в профиль
+ * - HomePage — сводка месяца, выписка за период, детализация по типу, лента операций
  */
 
-import { Plus, Search, Smartphone, User, X } from 'lucide-react'
+import { CalendarRange, Plus, Search, Smartphone, User, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CategoryBars, MonthSwitcher, SummaryCards, useMonthlySummary } from '@/modules/analytics'
+import {
+  CategoryBars,
+  MonthSwitcher,
+  StatementSheet,
+  SummaryCards,
+  TypeBreakdownSheet,
+  useMonthlySummary,
+} from '@/modules/analytics'
 import { useCategories } from '@/modules/categories'
 import { MbankOnboardingSheet } from '@/modules/mbank'
+import { BalanceSheet } from '@/modules/profile'
 import {
   AddTransactionSheet,
   TransactionEditSheet,
@@ -20,7 +28,9 @@ import {
   type TransactionFilter,
 } from '@/modules/transactions'
 import { isSupabaseConfigured } from '@/shared/api/env'
+import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { useAuthSession } from '@/shared/api/useAuthSession'
+import type { MoneyKind } from '@/shared/model/database'
 import { IconButton } from '@/shared/ui/IconButton'
 
 function mbankSeenKey(userId: string): string {
@@ -53,9 +63,13 @@ export function HomePage() {
   const [selected, setSelected] = useState<Transaction | null>(null)
   const [adding, setAdding] = useState(false)
   const [mbankOpen, setMbankOpen] = useState(false)
+  const [statementOpen, setStatementOpen] = useState(false)
+  const [breakdownType, setBreakdownType] = useState<MoneyKind | null>(null)
+  const [welcomeOpen, setWelcomeOpen] = useState(false)
+  const [pendingMbank, setPendingMbank] = useState(false)
 
   const { summary } = useMonthlySummary(year, month)
-  const { categories } = useCategories()
+  const { categories, addCategory } = useCategories()
   const { transactions, loading } = useTransactions({ year, month, filter })
   const { transactions: unreviewedTransactions } = useTransactions({
     year,
@@ -67,30 +81,42 @@ export function HomePage() {
   const userId = session?.user.id ?? null
 
   useEffect(() => {
-    if (!remote || !userId) {
-      return
-    }
-
-    if (isMbankOnboardingSeen(userId)) {
-      return
-    }
-
     let active = true
 
-    void transactionService
-      .list()
-      .then((rows) => {
+    void (async () => {
+      try {
+        const [rows, profile] = await Promise.all([
+          transactionService.list(),
+          getFinanceAdapter()
+            .getProfile()
+            .catch(() => null),
+        ])
+
         if (!active) {
           return
         }
 
-        markMbankOnboardingSeen(userId)
+        const needsInitialBalance =
+          profile !== null && !profile.initial_balance_set && rows.length === 0
 
-        if (rows.length === 0) {
-          setMbankOpen(true)
+        if (needsInitialBalance) {
+          setWelcomeOpen(true)
+          if (remote && userId && !isMbankOnboardingSeen(userId)) {
+            setPendingMbank(true)
+          }
+          return
         }
-      })
-      .catch(() => {})
+
+        if (remote && userId && !isMbankOnboardingSeen(userId)) {
+          markMbankOnboardingSeen(userId)
+          if (rows.length === 0) {
+            setMbankOpen(true)
+          }
+        }
+      } catch {
+        // При ошибке загрузки не блокируем главный экран
+      }
+    })()
 
     return () => {
       active = false
@@ -99,6 +125,18 @@ export function HomePage() {
 
   const openMbank = () => {
     if (userId) {
+      markMbankOnboardingSeen(userId)
+    }
+    setMbankOpen(true)
+  }
+
+  const closeWelcome = () => {
+    setWelcomeOpen(false)
+    if (!pendingMbank) {
+      return
+    }
+    setPendingMbank(false)
+    if (remote && userId) {
       markMbankOnboardingSeen(userId)
     }
     setMbankOpen(true)
@@ -140,12 +178,14 @@ export function HomePage() {
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg bg-black px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="mb-6 flex items-end justify-between">
-        <div>
-          <p className="text-[13px] font-medium text-zinc-500">Личные финансы</p>
-          <h1 className="text-[34px] font-bold tracking-tight">Сомы</h1>
+      <header className="mb-6 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-zinc-500">Личный бюджет</p>
+          <h1 className="truncate whitespace-nowrap text-[26px] font-bold tracking-tight min-[380px]:text-[32px]">
+            Мои финансы
+          </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {demo ? (
             <span className="rounded-full bg-zinc-900 px-3 py-1 text-[12px] font-semibold text-zinc-400">
               Demo
@@ -169,11 +209,22 @@ export function HomePage() {
           setYear(nextYear)
           setMonth(nextMonth)
         }}
+        action={
+          <button
+            type="button"
+            aria-label="Выписка за период"
+            onClick={() => setStatementOpen(true)}
+            className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-zinc-900 px-2.5 text-[13px] font-semibold text-zinc-200 transition-transform duration-150 active:scale-[0.97]"
+          >
+            <CalendarRange size={14} className="text-zinc-400" />
+            Период
+          </button>
+        }
       />
 
       <div className="mt-5 space-y-3">
         {summary ? (
-          <SummaryCards summary={summary} />
+          <SummaryCards summary={summary} onSelectType={setBreakdownType} />
         ) : (
           <div className="h-40 rounded-3xl bg-zinc-900" />
         )}
@@ -230,14 +281,29 @@ export function HomePage() {
         <Plus size={28} strokeWidth={2.4} />
       </button>
 
-      <TransactionEditSheet
-        transaction={selected}
+      <TypeBreakdownSheet
+        type={breakdownType}
+        year={year}
+        month={month}
+        summary={summary}
         categories={categories}
-        nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
-        onClose={() => setSelected(null)}
-        onNext={goToNextUnreviewed}
+        onClose={() => setBreakdownType(null)}
+        onSelectTransaction={setSelected}
       />
-      <AddTransactionSheet open={adding} categories={categories} onClose={() => setAdding(false)} />
+      <StatementSheet
+        open={statementOpen}
+        initialYear={year}
+        initialMonth={month}
+        categories={categories}
+        onClose={() => setStatementOpen(false)}
+        onSelectTransaction={setSelected}
+      />
+      <AddTransactionSheet
+        open={adding}
+        categories={categories}
+        onClose={() => setAdding(false)}
+        onCategoryCreated={addCategory}
+      />
       {remote ? (
         <MbankOnboardingSheet
           open={mbankOpen}
@@ -249,6 +315,15 @@ export function HomePage() {
           }}
         />
       ) : null}
+      <BalanceSheet open={welcomeOpen} mode="welcome" onClose={closeWelcome} />
+      <TransactionEditSheet
+        transaction={selected}
+        categories={categories}
+        nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
+        onClose={() => setSelected(null)}
+        onNext={goToNextUnreviewed}
+        onCategoryCreated={addCategory}
+      />
     </div>
   )
 }

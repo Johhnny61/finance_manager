@@ -1,9 +1,23 @@
-import type { DbCategory, DbTransaction } from '@/shared/model/database'
+import type { DbCategory, DbProfile, DbTransaction } from '@/shared/model/database'
 import { DEMO_CATEGORIES, DEMO_TRANSACTIONS } from './demoSeed'
 import { notifyFinanceChanges } from './financeEvents'
 
 const CATEGORIES_KEY = 'finance.demo.categories'
 const TRANSACTIONS_KEY = 'finance.demo.transactions'
+const PROFILE_KEY = 'finance.demo.profile'
+
+const DEFAULT_DEMO_PROFILE: DbProfile = {
+  id: 'demo-profile',
+  telegram_id: null,
+  username: null,
+  first_name: 'Demo',
+  avatar_url: null,
+  ingest_token: '',
+  initial_balance: 0,
+  initial_balance_set: false,
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+}
 
 function readJson<T>(key: string, fallback: T): T {
   const raw = localStorage.getItem(key)
@@ -51,4 +65,30 @@ export function setDemoCategories(rows: DbCategory[]): void {
 
 export function setDemoTransactions(rows: DbTransaction[]): void {
   writeJson(TRANSACTIONS_KEY, rows)
+}
+
+export function getDemoProfile(): DbProfile {
+  const raw = localStorage.getItem(PROFILE_KEY)
+  if (!raw) {
+    return { ...DEFAULT_DEMO_PROFILE }
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<DbProfile>
+    return {
+      ...DEFAULT_DEMO_PROFILE,
+      ...parsed,
+      initial_balance:
+        typeof parsed.initial_balance === 'number' && Number.isFinite(parsed.initial_balance)
+          ? parsed.initial_balance
+          : 0,
+      initial_balance_set: parsed.initial_balance_set === true,
+    }
+  } catch {
+    return { ...DEFAULT_DEMO_PROFILE }
+  }
+}
+
+export function setDemoProfile(profile: DbProfile): void {
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
 }

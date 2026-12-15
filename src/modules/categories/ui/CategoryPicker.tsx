@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 import type { MoneyKind } from '@/shared/model/database'
 import type { Category } from '../model/types'
@@ -9,9 +10,16 @@ interface CategoryPickerProps {
   kind: MoneyKind
   value: string | null
   onChange: (categoryId: string | null) => void
+  onCreate?: () => void
 }
 
-export function CategoryPicker({ categories, kind, value, onChange }: CategoryPickerProps) {
+export function CategoryPicker({
+  categories,
+  kind,
+  value,
+  onChange,
+  onCreate,
+}: CategoryPickerProps) {
   const visible = filterCategoriesByType(categories, kind)
 
   return (
@@ -33,6 +41,18 @@ export function CategoryPicker({ categories, kind, value, onChange }: CategoryPi
           </button>
         )
       })}
+      {onCreate ? (
+        <button
+          type="button"
+          onClick={onCreate}
+          className="flex flex-col items-center gap-2 rounded-2xl px-1 py-3 text-center transition-transform duration-150 active:scale-[0.97]"
+        >
+          <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-zinc-600 text-zinc-400">
+            <Plus size={18} strokeWidth={2.2} />
+          </span>
+          <span className="text-[11px] font-medium text-zinc-400">Новая</span>
+        </button>
+      ) : null}
     </div>
   )
 }

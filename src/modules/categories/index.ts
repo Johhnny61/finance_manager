@@ -1,5 +1,6 @@
 export { categoryService, filterCategoriesByType } from './api/categoryService'
 export { useCategories } from './api/useCategories'
-export type { Category, UpdateCategoryDTO } from './model/types'
-export { CategoryIcon } from './ui/CategoryIcon'
+export type { Category, CreateCategoryDTO, UpdateCategoryDTO } from './model/types'
+export { CATEGORY_ICON_CHOICES, CategoryIcon, getCategoryIcon } from './ui/CategoryIcon'
 export { CategoryPicker } from './ui/CategoryPicker'
+export { NewCategorySheet } from './ui/NewCategorySheet'
