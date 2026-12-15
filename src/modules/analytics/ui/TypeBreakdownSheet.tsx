@@ -135,7 +135,7 @@ function TypeBreakdownContent({
   const monthLabel = formatMonthTitle(year, month).toLocaleLowerCase('ru-RU')
 
   return (
-    <BottomSheet open={open} title={`${typeLabel} за ${monthLabel}`} onClose={onClose}>
+    <BottomSheet open={open} title={`${typeLabel} за ${monthLabel}`} onClose={onClose} fullHeight>
       <div className="min-h-[240px] rounded-3xl bg-black/25 px-4 pb-4 pt-5">
         <div
           className={cn(

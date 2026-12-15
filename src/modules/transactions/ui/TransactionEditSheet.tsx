@@ -4,6 +4,7 @@ import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { Amount } from '@/shared/ui/Amount'
 import type { Transaction } from '../model/types'
+import { saveCategoryRule } from '../api/categoryRules'
 import { transactionService } from '../api/transactionService'
 
 interface TransactionEditSheetProps {
@@ -66,6 +67,21 @@ export function TransactionEditSheet({
         comment,
         is_reviewed: true,
       })
+
+      const categoryChanged = nextCategoryId !== (transaction.category_id ?? null)
+      const commentChanged = comment.trim() !== (transaction.comment ?? '').trim()
+      const shouldLearn =
+        nextCategoryId &&
+        comment.trim() &&
+        (categoryChanged || commentChanged || !transaction.is_reviewed)
+      if (shouldLearn) {
+        await saveCategoryRule({
+          kind: transaction.kind,
+          comment,
+          categoryId: nextCategoryId,
+        }).catch(() => undefined)
+      }
+
       if (goNext) {
         onNext?.()
       } else {

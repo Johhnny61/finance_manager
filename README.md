@@ -16,7 +16,7 @@ npm run dev
 1. Скопируйте `.env.example` в `.env`.
 2. Заполните `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` и `VITE_IOS_SHORTCUT_URL` (ссылка на шорткат MBANK для iPhone).
 3. Примените `supabase/schema.sql` в проекте Supabase.
-4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime, `telegram_login_sessions` для входа по deep link).
+4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime, `telegram_login_sessions` для входа по deep link, `category_rules` для «Умной памяти»).
 
 ## Telegram Edge Functions
 
@@ -60,3 +60,16 @@ curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
 ```json
 { "raw_text": "Оплата 450 сом, кафе", "source": "notification" }
 ```
+
+## Быстрый ввод текстом и голосом
+
+Edge Function `parse-transactions` разбирает свободную фразу на несколько операций через Gemini 2.5 Flash. Для неё нужен секрет `GEMINI_API_KEY`:
+
+```bash
+supabase secrets set GEMINI_API_KEY=<ключ Google AI Studio>
+supabase functions deploy parse-transactions
+```
+
+В форме добавления операции откройте вкладку **«Быстро текстом / голосом»**, введите или продиктуйте фразу (например, «Такси 250, кофе 180 и вчера дал Бахе 1000») и нажмите «Распознать». Без Supabase или при недоступном Gemini используется локальный резервный разбор.
+
+«Умная память» хранит правила в `public.category_rules`: после сохранения операции с комментарием и категорией следующая похожая фраза категоризируется автоматически — и в форме, и в `ingest-transaction`.

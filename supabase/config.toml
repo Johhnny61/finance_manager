@@ -12,3 +12,7 @@ verify_jwt = false
 
 [functions.ingest-transaction]
 verify_jwt = false
+
+# Принимает свободный текст от авторизованного пользователя и обращается к Gemini.
+[functions.parse-transactions]
+verify_jwt = true

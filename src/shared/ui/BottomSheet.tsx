@@ -13,6 +13,8 @@ import { SHEET_TRANSITION_MS } from '@/shared/lib/usePresence'
 const SHEET_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)'
 const SHEET_TRANSITION = `${SHEET_TRANSITION_MS}ms ${SHEET_EASING}`
 const SHEET_MAX_HEIGHT = 'calc(100dvh - env(safe-area-inset-top) - 12px)'
+const SHEET_FULL_HEIGHT_CLASS =
+  'h-[calc(100dvh_-_env(safe-area-inset-top)_-_12px)] max-h-none'
 
 /** Стек открытых шторок: Escape и блокировка скролла учитывают верхнюю. */
 const openSheets: symbol[] = []
@@ -28,6 +30,8 @@ interface BottomSheetProps {
   zIndexClassName?: string
   showCloseButton?: boolean
   ariaLabelledBy?: string
+  /** Фиксирует полную высоту шторки, чтобы контент не менял её при загрузке. */
+  fullHeight?: boolean
 }
 
 interface DragState {
@@ -48,6 +52,7 @@ export function BottomSheet({
   zIndexClassName = 'z-50',
   showCloseButton = true,
   ariaLabelledBy,
+  fullHeight = false,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(open)
   const [visible, setVisible] = useState(false)
@@ -266,7 +271,7 @@ export function BottomSheet({
       : 'translate3d(0, 0, 0)'
     : 'translate3d(0, 100dvh, 0)'
 
-  const maxHeight =
+  const sizeLimit =
     keyboardOffset > 0 && viewportHeight > 0
       ? `min(${SHEET_MAX_HEIGHT}, calc(${viewportHeight}px - env(safe-area-inset-top) - 12px))`
       : SHEET_MAX_HEIGHT
@@ -298,14 +303,17 @@ export function BottomSheet({
         aria-labelledby={ariaLabelledBy}
         className={cn(
           'relative flex w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-zinc-900 shadow-2xl',
-          'max-h-[calc(100dvh_-_env(safe-area-inset-top)_-_12px)]',
+          fullHeight
+            ? SHEET_FULL_HEIGHT_CLASS
+            : 'max-h-[calc(100dvh_-_env(safe-area-inset-top)_-_12px)]',
           className,
         )}
         style={{
-          maxHeight,
+          ...(fullHeight ? { height: sizeLimit } : { maxHeight: sizeLimit }),
           transform: panelTransform,
           transition: dragging ? 'none' : `transform ${SHEET_TRANSITION}`,
           willChange: 'transform',
+          backfaceVisibility: 'hidden',
         }}
       >
         <div

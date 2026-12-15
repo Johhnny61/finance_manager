@@ -16,6 +16,7 @@ interface TransactionPayload {
   type: TransactionType
   amount: number
   currency: string
+  category_id: string | null
   category_name: string
   comment: string
   source: string
@@ -349,6 +350,121 @@ function detectCategory(text: string, type: TransactionType): string {
   return match?.category ?? 'Прочее'
 }
 
+// --- «Умная память»: правила пользователя из public.category_rules ---
+
+const TECH_PREFIX_RE = new RegExp(
+  '^(?:' +
+    '(?:перевод|перечисление|платеж|платёж|оплата|покупка|списание|зачисление|поступление|пополнение|снятие|операция|транзакция|чек)' +
+    '(?:\\s+(?:по|через|с|со|на|за|в|во|от|из|для)(?![\\p{L}]))?' +
+    '(?:\\s+(?:qr|куар)(?:\\s+код[а-я]*)?)?' +
+    '(?:\\s+(?:карты|карте|счета|счёта))?' +
+    '\\s*)+',
+)
+const QR_PREFIX_RE =
+  /^(?:(?:qr|куар)(?:\s+код[а-я]*)?|(?:по|через)\s+(?:qr|куар)(?:\s+код[а-я]*)?)\s+/
+const LEADING_PREPOSITION_RE = /^(?:в|во|на|за|из|от|до|по|с|со|для|у|к|ко|о|об)\s+/
+const TRAILING_TECH_RE =
+  /(?:\s+(?:перевод|перечисление|платеж|платёж|оплата|покупка|списание|операция|транзакция|чек))+$/
+const DATE_WORD_RE =
+  /(?<![\p{L}])(?:январ[а-я]*|феврал[а-я]*|март[а-я]*|апрел[а-я]*|ма[йя]|июн[а-я]*|июл[а-я]*|август[а-я]*|сентябр[а-я]*|октябр[а-я]*|ноябр[а-я]*|декабр[а-я]*|сегодня|вчера|позавчера|завтра)(?![\p{L}])/gu
+const CURRENCY_RE =
+  /(?<![\p{L}])(?:сом(?:ов|а)?|kgs|руб(?:лей|ля)?|доллар(?:ов|а)?|usd|eur)(?![\p{L}])/gu
+
+function normalizePattern(raw: string): string {
+  if (!raw) {
+    return ''
+  }
+
+  let text = raw.toLowerCase().replace(/ё/g, 'е')
+  text = text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  text = text.replace(DATE_WORD_RE, ' ').trim()
+  text = text.replace(CURRENCY_RE, ' ').trim()
+  text = text
+    .replace(/(?<![\p{L}\p{N}])\d+(?:[.,]\d+)?(?:к|k|тыс[а-я]*)?(?![\p{L}\p{N}])/gu, ' ')
+    .trim()
+  text = text.replace(TECH_PREFIX_RE, ' ').trim().replace(TECH_PREFIX_RE, ' ').trim()
+  text = text.replace(QR_PREFIX_RE, ' ').trim()
+  text = text.replace(LEADING_PREPOSITION_RE, ' ').trim()
+  text = text.replace(TRAILING_TECH_RE, ' ').trim()
+
+  return text.replace(/\s+/g, ' ').trim().slice(0, 120).trim()
+}
+
+function patternMatches(rulePattern: string, normalizedComment: string): boolean {
+  if (!rulePattern || !normalizedComment) {
+    return false
+  }
+  if (rulePattern === normalizedComment) {
+    return true
+  }
+  if (rulePattern.length < 3 || normalizedComment.length < 3) {
+    return false
+  }
+  if (` ${normalizedComment} `.includes(` ${rulePattern} `)) {
+    return true
+  }
+  if (` ${rulePattern} `.includes(` ${normalizedComment} `)) {
+    return true
+  }
+
+  const tokens = rulePattern.split(' ').filter((token) => token.length >= 2)
+  return tokens.length >= 2 && tokens.every((token) => normalizedComment.includes(token))
+}
+
+async function findRuleCategory(
+  admin: SupabaseClient,
+  userId: string,
+  type: TransactionType,
+  text: string,
+): Promise<{ id: string; name: string } | null> {
+  const pattern = normalizePattern(text)
+  if (!pattern) {
+    return null
+  }
+
+  const { data, error } = await admin
+    .from('category_rules')
+    .select('pattern, category_id, hits')
+    .eq('user_id', userId)
+    .eq('type', type)
+    .order('hits', { ascending: false })
+    .limit(500)
+
+  if (error) {
+    // Таблица может отсутствовать до применения миграции — не ломаем ingest.
+    console.error('category_rules lookup failed', error.message)
+    return null
+  }
+
+  const rows = (data ?? []) as Array<Record<string, unknown>>
+  const match = rows
+    .filter((row) => {
+      const rulePattern = typeof row.pattern === 'string' ? row.pattern : ''
+      return patternMatches(rulePattern, pattern)
+    })
+    .sort((a, b) => {
+      const aPattern = typeof a.pattern === 'string' ? a.pattern.length : 0
+      const bPattern = typeof b.pattern === 'string' ? b.pattern.length : 0
+      return bPattern - aPattern || Number(b.hits ?? 0) - Number(a.hits ?? 0)
+    })[0]
+
+  if (!match || typeof match.category_id !== 'string') {
+    return null
+  }
+
+  const { data: category, error: categoryError } = await admin
+    .from('categories')
+    .select('id, name')
+    .eq('id', match.category_id)
+    .maybeSingle()
+
+  if (categoryError || !category) {
+    return null
+  }
+
+  return { id: String(category.id), name: String(category.name) }
+}
+
 function findAmountMatch(text: string): RegExpExecArray | null {
   const globalRe = new RegExp(RAW_AMOUNT_RE.source, 'gi')
   let balanceMatch: RegExpExecArray | null = null
@@ -401,6 +517,7 @@ function buildTransaction(body: Record<string, unknown>): TransactionPayload {
       type: parsed.type,
       amount: parsed.amount,
       currency: 'KGS',
+      category_id: null,
       category_name: parsed.category_name,
       comment: limitText(optionalString(body.comment, 'comment') ?? rawText, 2000),
       source,
@@ -417,6 +534,7 @@ function buildTransaction(body: Record<string, unknown>): TransactionPayload {
     type,
     amount: normalizeAmount(body.amount),
     currency: normalizeCurrency(body.currency),
+    category_id: null,
     category_name: limitText(optionalString(body.category_name, 'category_name') ?? 'Прочее', 100),
     comment: limitText(optionalString(body.comment, 'comment') ?? '', 2000),
     source,
@@ -439,6 +557,14 @@ Deno.serve(async (req) => {
     const userId = await resolveUserId(admin, req, body)
     const payload = buildTransaction(body)
 
+    // Сначала проверяем «Умную память»: сохранённое пользователем правило
+    // важнее автоматической категории по ключевым словам.
+    const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
+    if (learnedCategory) {
+      payload.category_id = learnedCategory.id
+      payload.category_name = learnedCategory.name
+    }
+
     const { data, error } = await admin
       .from('transactions')
       .insert({
@@ -459,6 +585,7 @@ Deno.serve(async (req) => {
         type: payload.type,
         amount: payload.amount,
         currency: payload.currency,
+        category_id: payload.category_id,
         category_name: payload.category_name,
       }
     }

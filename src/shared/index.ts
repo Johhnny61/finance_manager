@@ -15,6 +15,7 @@ export {
   toDatetimeLocalValue,
 } from './lib/formatters'
 export { cn } from './lib/cn'
+export { normalizePattern, patternMatches } from './lib/normalizePattern'
 export { Amount } from './ui/Amount'
 export { BottomSheet } from './ui/BottomSheet'
 export { Button } from './ui/Button'

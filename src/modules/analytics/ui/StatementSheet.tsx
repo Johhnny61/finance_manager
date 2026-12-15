@@ -269,7 +269,7 @@ function StatementSheetContent({
         : formatKgs(0)
 
   return (
-    <BottomSheet open={open} title="Выписка за период" onClose={onClose}>
+    <BottomSheet open={open} title="Выписка за период" onClose={onClose} fullHeight>
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"

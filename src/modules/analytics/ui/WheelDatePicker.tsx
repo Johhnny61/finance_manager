@@ -11,6 +11,10 @@ const ITEM_HEIGHT = 40
 const VISIBLE_ITEMS = 5
 const CONTAINER_HEIGHT = ITEM_HEIGHT * VISIBLE_ITEMS
 const PADDING = (CONTAINER_HEIGHT - ITEM_HEIGHT) / 2
+const LOOP_COPIES = 5
+const LOOP_CENTER_COPY = 2
+const LOOP_LOWER_BOUND = 1
+const LOOP_UPPER_BOUND = 3.5
 
 export interface DateParts {
   year: number
@@ -55,19 +59,41 @@ function WheelColumn({ options, value, onChange, ariaLabel, className }: WheelCo
   const programmaticRef = useRef(false)
   const programmaticTimerRef = useRef<number | null>(null)
 
+  const optionCount = options.length
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
   )
 
-  const [scrollPos, setScrollPos] = useState(selectedIndex)
+  const [scrollPos, setScrollPos] = useState(
+    () => (optionCount > 0 ? LOOP_CENTER_COPY * optionCount + selectedIndex : 0),
+  )
+
+  const loopedOptions = useMemo(() => {
+    if (optionCount === 0) {
+      return []
+    }
+
+    const rows: Array<{ key: string; option: WheelOption }> = []
+    for (let copy = 0; copy < LOOP_COPIES; copy += 1) {
+      for (let index = 0; index < optionCount; index += 1) {
+        const option = options[index]
+        if (option) {
+          rows.push({ key: `${copy}:${option.value}`, option })
+        }
+      }
+    }
+    return rows
+  }, [optionCount, options])
 
   useLayoutEffect(() => {
     const el = scrollerRef.current
-    if (!el) {
+    if (!el || optionCount === 0) {
       return
     }
 
+    // Значение изменилось из-за нашего же скролла — позицию не трогаем,
+    // иначе барабан будет прыгать на центральный цикл при каждом движении.
     if (lastEmittedRef.current === value) {
       lastEmittedRef.current = null
       return
@@ -77,12 +103,13 @@ function WheelColumn({ options, value, onChange, ariaLabel, className }: WheelCo
       0,
       options.findIndex((option) => option.value === value),
     )
-    const target = index * ITEM_HEIGHT
-    setScrollPos(index)
+    const targetIndex = LOOP_CENTER_COPY * optionCount + index
+    const target = targetIndex * ITEM_HEIGHT
+    setScrollPos(targetIndex)
     if (Math.abs(el.scrollTop - target) > 0.5) {
       el.scrollTop = target
     }
-  }, [options, value])
+  }, [optionCount, options, value])
 
   useEffect(() => {
     return () => {
@@ -94,18 +121,35 @@ function WheelColumn({ options, value, onChange, ariaLabel, className }: WheelCo
 
   const handleScroll = () => {
     const el = scrollerRef.current
-    if (!el) {
+    if (!el || optionCount === 0) {
       return
     }
 
-    const position = el.scrollTop / ITEM_HEIGHT
+    const rawPosition = el.scrollTop / ITEM_HEIGHT
+    let position = rawPosition
+    const lowerBound = LOOP_LOWER_BOUND * optionCount
+    const upperBound = LOOP_UPPER_BOUND * optionCount
+
+    // Бесшовный переход между копиями: сдвигаем на целое число длин списка
+    // без smooth-анимации. Рисунок и выбранное значение при этом не меняются.
+    if (position < lowerBound) {
+      const shifts = Math.ceil((lowerBound - position) / optionCount)
+      position += shifts * optionCount
+      el.scrollTop = position * ITEM_HEIGHT
+    } else if (position > upperBound) {
+      const shifts = Math.ceil((position - upperBound) / optionCount)
+      position -= shifts * optionCount
+      el.scrollTop = position * ITEM_HEIGHT
+    }
+
     setScrollPos(position)
 
     if (programmaticRef.current) {
       return
     }
 
-    const index = Math.max(0, Math.min(options.length - 1, Math.round(position)))
+    const rounded = Math.round(position)
+    const index = ((rounded % optionCount) + optionCount) % optionCount
     const option = options[index]
     if (option && option.value !== value) {
       lastEmittedRef.current = option.value
@@ -141,8 +185,6 @@ function WheelColumn({ options, value, onChange, ariaLabel, className }: WheelCo
     el.scrollTo({ top: target, behavior: 'smooth' })
   }
 
-  const activeIndex = Math.max(0, Math.min(options.length - 1, Math.round(scrollPos)))
-
   return (
     <div
       ref={scrollerRef}
@@ -163,19 +205,19 @@ function WheelColumn({ options, value, onChange, ariaLabel, className }: WheelCo
         touchAction: 'pan-y',
       }}
     >
-      {options.map((option, index) => {
+      {loopedOptions.map((row, index) => {
         const offset = Math.max(-2.5, Math.min(2.5, index - scrollPos))
-        const active = index === activeIndex
+        const active = Math.abs(index - scrollPos) < 0.5
         const opacity = Math.max(0.14, 1 - Math.abs(offset) * 0.27)
         const scale = Math.max(0.78, 1 - Math.abs(offset) * 0.07)
 
         return (
           <button
-            key={option.value}
+            key={row.key}
             type="button"
             tabIndex={-1}
             aria-pressed={active}
-            onClick={() => selectOption(option, index)}
+            onClick={() => selectOption(row.option, index)}
             className={cn(
               'flex w-full snap-center items-center justify-center text-[17px] font-medium tabular-nums transition-colors duration-150',
               active ? 'text-white' : 'text-zinc-400',
@@ -187,7 +229,7 @@ function WheelColumn({ options, value, onChange, ariaLabel, className }: WheelCo
               willChange: 'transform, opacity',
             }}
           >
-            {option.label}
+            {row.option.label}
           </button>
         )
       })}
