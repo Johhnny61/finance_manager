@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { getSupabaseClient } from '@/shared/api/supabaseClient'
 import { detectDeviceInfo } from '@/shared/lib/device'
 import type { DbProfile } from '@/shared/model/database'
@@ -77,7 +78,7 @@ function MbankOnboardingContent({
   }, [onProfileChange])
 
   useEffect(() => {
-    if (!profile?.id) {
+    if (!profile?.id || synced) {
       return
     }
 
@@ -99,7 +100,84 @@ function MbankOnboardingContent({
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [profile?.id])
+  }, [profile?.id, synced])
+
+  useEffect(() => {
+    if (!profile?.id || synced) {
+      return
+    }
+
+    const userId = profile.id
+    const supabase = getSupabaseClient()
+    let active = true
+    let inFlight = false
+
+    const markSynced = () => {
+      setSynced(true)
+      notifyFinanceChanges()
+    }
+
+    const check = async () => {
+      if (!active || inFlight) {
+        return
+      }
+
+      inFlight = true
+
+      try {
+        const { count, error } = await supabase
+          .from('transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+
+        if (!active) {
+          return
+        }
+
+        if (!error) {
+          if ((count ?? 0) > 0) {
+            markSynced()
+          }
+          return
+        }
+
+        const rows = await getFinanceAdapter().listTransactions()
+        if (active && rows.length > 0) {
+          markSynced()
+        }
+      } catch {
+      } finally {
+        inFlight = false
+      }
+    }
+
+    void check()
+
+    const timer = window.setInterval(() => void check(), 3000)
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        return
+      }
+      notifyFinanceChanges()
+      void check()
+    }
+
+    const handleFocus = () => {
+      notifyFinanceChanges()
+      void check()
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleFocus)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [profile?.id, synced])
 
   useEffect(() => {
     const original = document.body.style.overflow
