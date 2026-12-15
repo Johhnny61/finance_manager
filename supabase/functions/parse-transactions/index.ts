@@ -11,7 +11,7 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const GEMINI_MODEL = 'gemini-2.5-flash'
+const GEMINI_MODEL = 'gemini-2.8-flash-lite'
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_TEXT_LENGTH = 2000
 const MAX_CATEGORIES = 200
