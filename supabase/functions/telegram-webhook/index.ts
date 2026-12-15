@@ -257,7 +257,10 @@ Deno.serve(async (req) => {
     }
 
     const botToken = getRequiredEnv('TELEGRAM_BOT_TOKEN')
-    const appUrl = getRequiredEnv('APP_URL').replace(/\/+$/, '')
+    let appUrl = getRequiredEnv('APP_URL')
+    while (appUrl.endsWith('/')) {
+      appUrl = appUrl.slice(0, -1)
+    }
     const admin = getAdminClient()
     const now = new Date().toISOString()
 

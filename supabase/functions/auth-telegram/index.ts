@@ -115,7 +115,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 function buildDataCheckString(data: Record<string, string>): string {
   return Object.keys(data)
     .filter((key) => key !== 'hash')
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .map((key) => `${key}=${data[key]}`)
     .join('\n')
 }

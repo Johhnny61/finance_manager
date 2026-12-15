@@ -6,6 +6,8 @@ const CATEGORIES_KEY = 'finance.demo.categories'
 const TRANSACTIONS_KEY = 'finance.demo.transactions'
 const PROFILE_KEY = 'finance.demo.profile'
 
+export const DEMO_USER_ID = 'demo-user'
+
 const DEFAULT_DEMO_PROFILE: DbProfile = {
   id: 'demo-profile',
   telegram_id: null,
@@ -15,6 +17,7 @@ const DEFAULT_DEMO_PROFILE: DbProfile = {
   ingest_token: '',
   initial_balance: 0,
   initial_balance_set: false,
+  hidden_category_ids: [],
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 }
@@ -83,6 +86,9 @@ export function getDemoProfile(): DbProfile {
           ? parsed.initial_balance
           : 0,
       initial_balance_set: parsed.initial_balance_set === true,
+      hidden_category_ids: Array.isArray(parsed.hidden_category_ids)
+        ? parsed.hidden_category_ids.filter((id): id is string => typeof id === 'string')
+        : [],
     }
   } catch {
     return { ...DEFAULT_DEMO_PROFILE }

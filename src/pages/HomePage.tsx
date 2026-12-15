@@ -8,9 +8,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   CategoryBars,
+  CategoryBarsSkeleton,
   MonthSwitcher,
   StatementSheet,
   SummaryCards,
+  SummaryCardsSkeleton,
   TypeBreakdownSheet,
   useMonthlySummary,
 } from '@/modules/analytics'
@@ -22,6 +24,7 @@ import {
   TransactionEditSheet,
   TransactionFilters,
   TransactionList,
+  TransactionListSkeleton,
   transactionService,
   useTransactions,
   type Transaction,
@@ -31,6 +34,7 @@ import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { useAuthSession } from '@/shared/api/useAuthSession'
 import type { MoneyKind } from '@/shared/model/database'
+import { FadeIn } from '@/shared/ui/FadeIn'
 import { IconButton } from '@/shared/ui/IconButton'
 
 function mbankSeenKey(userId: string): string {
@@ -68,7 +72,7 @@ export function HomePage() {
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [pendingMbank, setPendingMbank] = useState(false)
 
-  const { summary } = useMonthlySummary(year, month)
+  const { summary, loading: summaryLoading } = useMonthlySummary(year, month)
   const { categories, addCategory } = useCategories()
   const { transactions, loading } = useTransactions({ year, month, filter })
   const { transactions: unreviewedTransactions } = useTransactions({
@@ -79,6 +83,20 @@ export function HomePage() {
   const remote = isSupabaseConfigured()
   const demo = !remote
   const userId = session?.user.id ?? null
+
+  useEffect(() => {
+    if (!selected) {
+      return
+    }
+    const fresh = transactions.find((transaction) => transaction.id === selected.id)
+    if (
+      fresh &&
+      (fresh.category_id !== selected.category_id ||
+        fresh.category_name !== selected.category_name)
+    ) {
+      setSelected(fresh)
+    }
+  }, [selected, transactions])
 
   useEffect(() => {
     let active = true
@@ -223,12 +241,17 @@ export function HomePage() {
       />
 
       <div className="mt-5 space-y-3">
-        {summary ? (
-          <SummaryCards summary={summary} onSelectType={setBreakdownType} />
+        {summaryLoading || !summary ? (
+          <>
+            <SummaryCardsSkeleton />
+            <CategoryBarsSkeleton />
+          </>
         ) : (
-          <div className="h-40 rounded-3xl bg-zinc-900" />
+          <FadeIn key={`${year}-${month}`} className="space-y-3">
+            <SummaryCards summary={summary} onSelectType={setBreakdownType} />
+            <CategoryBars summary={summary} />
+          </FadeIn>
         )}
-        {summary ? <CategoryBars summary={summary} /> : null}
       </div>
 
       <div className="mt-8 mb-4">
@@ -261,14 +284,16 @@ export function HomePage() {
 
       <div className="pb-28">
         {loading ? (
-          <div className="h-40 rounded-3xl bg-zinc-900" />
+          <TransactionListSkeleton />
         ) : (
-          <TransactionList
-            transactions={filteredTransactions}
-            categories={categories}
-            onSelect={setSelected}
-            emptyMessage={search.trim() ? 'По запросу ничего не найдено' : undefined}
-          />
+          <FadeIn key={`${year}-${month}-${filter}`}>
+            <TransactionList
+              transactions={filteredTransactions}
+              categories={categories}
+              onSelect={setSelected}
+              emptyMessage={search.trim() ? 'По запросу ничего не найдено' : undefined}
+            />
+          </FadeIn>
         )}
       </div>
 

@@ -40,6 +40,12 @@ export function AddTransactionSheet({
     setNewCategoryOpen(false)
   }, [open])
 
+  useEffect(() => {
+    if (categoryId !== null && !categories.some((category) => category.id === categoryId)) {
+      setCategoryId(null)
+    }
+  }, [categories, categoryId])
+
   const save = async () => {
     const parsed = Number(amount.replace(/\s/g, '').replace(',', '.'))
     if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -48,15 +54,18 @@ export function AddTransactionSheet({
 
     setSaving(true)
     try {
-      const selectedCategory = categories.find((item) => item.id === categoryId)
+      const selectedCategory = categoryId
+        ? categories.find((item) => item.id === categoryId)
+        : undefined
+      const nextCategoryId = selectedCategory?.id ?? null
       await transactionService.create({
         amount: parsed,
         kind,
-        category_id: categoryId,
+        category_id: nextCategoryId,
         category_name: selectedCategory?.name ?? 'Прочее',
         comment,
         occurred_at: fromDatetimeLocalValue(occurredAt),
-        is_reviewed: Boolean(categoryId),
+        is_reviewed: nextCategoryId !== null,
       })
       onClose()
     } finally {

@@ -39,6 +39,12 @@ export function TransactionEditSheet({
     setComment(transaction.comment ?? '')
   }, [transaction])
 
+  useEffect(() => {
+    if (categoryId !== null && !categories.some((category) => category.id === categoryId)) {
+      setCategoryId(null)
+    }
+  }, [categories, categoryId])
+
   const active = transaction ?? shown
   if (!active) {
     return null
@@ -50,9 +56,12 @@ export function TransactionEditSheet({
     }
     setSaving(true)
     try {
-      const selectedCategory = categories.find((item) => item.id === categoryId)
+      const selectedCategory = categoryId
+        ? categories.find((item) => item.id === categoryId)
+        : undefined
+      const nextCategoryId = selectedCategory?.id ?? null
       await transactionService.update(transaction.id, {
-        category_id: categoryId,
+        category_id: nextCategoryId,
         category_name: selectedCategory?.name ?? transaction.category_name ?? 'Прочее',
         comment,
         is_reviewed: true,

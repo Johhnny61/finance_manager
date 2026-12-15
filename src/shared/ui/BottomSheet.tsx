@@ -257,11 +257,14 @@ export function BottomSheet({
     setDragY(0)
   }
 
+  // Один переход из закрытого положения сразу в целевое: без промежуточных
+  // snapPoints и без зависимости от пересчёта высоты контента (проценты
+  // translate3d меняли бы скорость и позицию при подгрузке данных).
   const panelTransform = visible
     ? dragY > 0
       ? `translate3d(0, ${dragY}px, 0)`
       : 'translate3d(0, 0, 0)'
-    : 'translate3d(0, 100%, 0)'
+    : 'translate3d(0, 100dvh, 0)'
 
   const maxHeight =
     keyboardOffset > 0 && viewportHeight > 0

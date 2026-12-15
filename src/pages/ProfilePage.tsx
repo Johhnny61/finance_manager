@@ -3,9 +3,10 @@
  * - ProfilePage — профиль и локальные настройки безопасности
  */
 
-import { ChevronLeft, ChevronRight, Loader2, LogOut, Smartphone, Wallet } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LogOut, Smartphone, Tags, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { CategoriesSheet } from '@/modules/categories'
 import { SecuritySettings } from '@/modules/lock'
 import { MbankOnboardingSheet } from '@/modules/mbank'
 import { BalanceSheet } from '@/modules/profile'
@@ -15,7 +16,9 @@ import { formatKgsPlain } from '@/shared/lib/formatters'
 import type { DbProfile } from '@/shared/model/database'
 import { Button } from '@/shared/ui/Button'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
+import { FadeIn } from '@/shared/ui/FadeIn'
 import { IconButton } from '@/shared/ui/IconButton'
+import { SkeletonText } from '@/shared/ui/Skeleton'
 
 /** Экран профиля с защитой приложения и автозаписью банковских операций. */
 export function ProfilePage() {
@@ -27,6 +30,7 @@ export function ProfilePage() {
   const [message, setMessage] = useState('')
   const [mbankOpen, setMbankOpen] = useState(false)
   const [balanceOpen, setBalanceOpen] = useState(false)
+  const [categoriesOpen, setCategoriesOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
 
   useEffect(() => {
@@ -86,17 +90,21 @@ export function ProfilePage() {
         <p className="text-[13px] font-medium text-zinc-500">Аккаунт</p>
         {remote ? (
           loading ? (
-            <p className="mt-1 flex items-center gap-2 text-[15px] text-zinc-400">
-              <Loader2 size={16} className="animate-spin" />
-              Загрузка профиля…
-            </p>
+            <div className="mt-1" role="status" aria-label="Загрузка профиля">
+              <p className="text-[20px] font-semibold">
+                <SkeletonText sample="Имя пользователя" />
+              </p>
+              <p className="mt-0.5 text-[13px] text-zinc-500">
+                <SkeletonText sample="@username" />
+              </p>
+            </div>
           ) : (
-            <>
+            <FadeIn>
               <p className="mt-1 text-[20px] font-semibold">{displayName}</p>
               <p className="mt-0.5 text-[13px] text-zinc-500">
                 {username ? `@${username}` : 'Telegram'}
               </p>
-            </>
+            </FadeIn>
           )
         ) : (
           <>
@@ -124,7 +132,30 @@ export function ProfilePage() {
           </span>
         </span>
         <span className="shrink-0 text-[14px] font-semibold tabular-nums text-zinc-200">
-          {loading ? '…' : profile ? formatKgsPlain(profile.initial_balance) : '—'}
+          {loading ? (
+            <SkeletonText sample="99 999 сом" />
+          ) : profile ? (
+            formatKgsPlain(profile.initial_balance)
+          ) : (
+            '—'
+          )}
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-zinc-500" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setCategoriesOpen(true)}
+        className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97]"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-400">
+          <Tags size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">Категории</span>
+          <span className="mt-0.5 block text-[12px] text-zinc-500">
+            Добавление, изменение и удаление
+          </span>
         </span>
         <ChevronRight size={18} className="shrink-0 text-zinc-500" />
       </button>
@@ -200,6 +231,11 @@ export function ProfilePage() {
         initialBalance={profile?.initial_balance ?? 0}
         onClose={() => setBalanceOpen(false)}
         onSaved={(next) => setProfile(next)}
+      />
+
+      <CategoriesSheet
+        open={categoriesOpen}
+        onClose={() => setCategoriesOpen(false)}
       />
     </div>
   )

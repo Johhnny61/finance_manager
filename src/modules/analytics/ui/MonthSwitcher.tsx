@@ -24,7 +24,7 @@ export function MonthSwitcher({ year, month, onChange, action }: MonthSwitcherPr
       <IconButton aria-label="Предыдущий месяц" onClick={() => onChange(prev.year, prev.month)}>
         <ChevronLeft size={20} />
       </IconButton>
-      <h2 className="min-w-0 flex-1 truncate text-center text-[16px] font-semibold tracking-tight min-[380px]:text-[20px]">
+      <h2 className="min-w-0 flex-1 truncate text-center text-[16px] font-semibold tracking-tight transition-all duration-200 min-[380px]:text-[20px]">
         {formatMonthTitle(year, month)}
       </h2>
       {action ? <div className="shrink-0">{action}</div> : null}

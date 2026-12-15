@@ -19,8 +19,10 @@ export { Amount } from './ui/Amount'
 export { BottomSheet } from './ui/BottomSheet'
 export { Button } from './ui/Button'
 export { ConfirmDialog } from './ui/ConfirmDialog'
+export { FadeIn } from './ui/FadeIn'
 export { IconButton } from './ui/IconButton'
 export { SegmentedControl } from './ui/SegmentedControl'
+export { SkeletonBlock, SkeletonText } from './ui/Skeleton'
 export { Toggle } from './ui/Toggle'
 export type {
   CategoryKind,

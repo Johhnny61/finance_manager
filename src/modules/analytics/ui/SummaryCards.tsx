@@ -1,11 +1,44 @@
 import { ChevronRight } from 'lucide-react'
 import type { MoneyKind } from '@/shared/model/database'
 import { Amount } from '@/shared/ui/Amount'
+import { SkeletonText } from '@/shared/ui/Skeleton'
 import type { MonthlySummary } from '../model/types'
 
 interface SummaryCardsProps {
   summary: MonthlySummary
   onSelectType?: (kind: MoneyKind) => void
+}
+
+/** Скелетон карточек на время загрузки/смены месяца: совпадает по высоте с контентом. */
+export function SummaryCardsSkeleton() {
+  return (
+    <div className="grid grid-cols-2 gap-3" role="status" aria-label="Загрузка сводки за месяц">
+      <div className="rounded-3xl bg-zinc-900 p-4">
+        <p className="text-[13px] font-medium text-zinc-500">
+          <SkeletonText sample="Приход" />
+        </p>
+        <span className="mt-2 block text-[22px] font-semibold text-zinc-100">
+          <SkeletonText sample="99 999 сом" />
+        </span>
+      </div>
+      <div className="rounded-3xl bg-zinc-900 p-4">
+        <p className="text-[13px] font-medium text-zinc-500">
+          <SkeletonText sample="Расход" />
+        </p>
+        <span className="mt-2 block text-[22px] font-semibold text-zinc-100">
+          <SkeletonText sample="99 999 сом" />
+        </span>
+      </div>
+      <div className="col-span-2 rounded-3xl bg-zinc-900 p-4">
+        <p className="text-[13px] font-medium text-zinc-500">
+          <SkeletonText sample="Баланс" />
+        </p>
+        <span className="mt-2 block text-[34px] font-bold leading-none text-zinc-100">
+          <SkeletonText sample="999 999 сом" />
+        </span>
+      </div>
+    </div>
+  )
 }
 
 export function SummaryCards({ summary, onSelectType }: SummaryCardsProps) {

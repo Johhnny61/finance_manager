@@ -14,6 +14,7 @@ import { PinKeypad } from './PinKeypad'
 
 interface LockScreenProps {
   settings: LockSettings
+  closing?: boolean
 }
 
 let lastBiometricAutoPrompt = 0
@@ -32,7 +33,7 @@ function vibrateError(): void {
 }
 
 /** Полноэкранная блокировка поверх приложения. */
-export function LockScreen({ settings }: LockScreenProps) {
+export function LockScreen({ settings, closing = false }: LockScreenProps) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -157,7 +158,14 @@ export function LockScreen({ settings }: LockScreenProps) {
   }, [onBackspace, onDigit])
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-black px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <div
+      aria-hidden={closing}
+      className={cn(
+        'fixed inset-0 z-[100] flex flex-col bg-black px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+        'origin-center transition-all duration-300 ease-out',
+        closing ? 'pointer-events-none scale-105 opacity-0' : 'scale-100 opacity-100',
+      )}
+    >
       <div className="flex flex-1 flex-col items-center justify-center">
         <p className="text-[13px] font-medium text-zinc-500">Мои финансы</p>
         <h1 className="mt-1 text-[28px] font-bold tracking-tight">Введите код</h1>

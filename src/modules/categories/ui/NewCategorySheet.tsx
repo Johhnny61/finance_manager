@@ -3,195 +3,32 @@
  * - NewCategorySheet — компактная шторка создания категории из формы операции
  */
 
-import { Check, Loader2 } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
-import { useAuthSession } from '@/shared/api/useAuthSession'
-import { cn } from '@/shared/lib/cn'
 import type { MoneyKind } from '@/shared/model/database'
-import { BottomSheet } from '@/shared/ui/BottomSheet'
-import { Button } from '@/shared/ui/Button'
-import { categoryService } from '../api/categoryService'
 import type { Category } from '../model/types'
-import { CATEGORY_ICON_CHOICES, getCategoryIcon } from './CategoryIcon'
-
-const CATEGORY_COLORS = [
-  '#f97316',
-  '#3b82f6',
-  '#ec4899',
-  '#8b5cf6',
-  '#10b981',
-  '#06b6d4',
-  '#eab308',
-  '#ef4444',
-  '#64748b',
-] as const
+import { CategoryFormSheet } from './CategoryFormSheet'
 
 interface NewCategorySheetProps {
   open: boolean
   kind: MoneyKind
   onClose: () => void
   onCreated: (category: Category) => void
+  zIndexClassName?: string
 }
 
-export function NewCategorySheet({ open, kind, onClose, onCreated }: NewCategorySheetProps) {
-  const { session } = useAuthSession()
-  const [name, setName] = useState('')
-  const [icon, setIcon] = useState('tag')
-  const [color, setColor] = useState<string>('#3b82f6')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    setName('')
-    setIcon('tag')
-    setColor('#3b82f6')
-    setError('')
-    setSaving(false)
-  }, [open])
-
-  const save = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || saving) {
-      return
-    }
-
-    setSaving(true)
-    setError('')
-    try {
-      const created = await categoryService.create({
-        name: trimmed,
-        icon,
-        color,
-        kind,
-        ...(session?.user.id ? { userId: session.user.id } : {}),
-      })
-      onCreated(created)
-      onClose()
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Не удалось создать категорию')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    void save()
-  }
-
+export function NewCategorySheet({
+  open,
+  kind,
+  onClose,
+  onCreated,
+  zIndexClassName = 'z-[60]',
+}: NewCategorySheetProps) {
   return (
-    <BottomSheet
+    <CategoryFormSheet
       open={open}
-      title="Новая категория"
+      kind={kind}
       onClose={onClose}
-      zIndexClassName="z-[60]"
-    >
-      <form onSubmit={submit}>
-        <div className="mb-4 flex items-center gap-2">
-          <span
-            className={cn(
-              'rounded-full px-2.5 py-1 text-[12px] font-semibold',
-              kind === 'expense'
-                ? 'bg-red-500/10 text-red-300'
-                : 'bg-emerald-500/10 text-emerald-300',
-            )}
-          >
-            {kind === 'expense' ? 'Расход' : 'Приход'}
-          </span>
-          <span className="text-[12px] text-zinc-500">Появится в форме операции</span>
-        </div>
-
-        <label className="block">
-          <span className="mb-2 block text-[13px] font-medium text-zinc-500">Название</span>
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Например, Спорт"
-            maxLength={40}
-            className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
-          />
-        </label>
-
-        <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Иконка</p>
-        <div className="grid grid-cols-8 gap-1.5 rounded-2xl bg-black/25 p-2.5">
-          {CATEGORY_ICON_CHOICES.map((choice) => {
-            const Icon = getCategoryIcon(choice.name)
-            const selected = icon === choice.name
-            return (
-              <button
-                key={choice.name}
-                type="button"
-                aria-label={choice.label}
-                aria-pressed={selected}
-                title={choice.label}
-                onClick={() => setIcon(choice.name)}
-                className={cn(
-                  'flex aspect-square items-center justify-center rounded-xl transition-transform duration-150 active:scale-[0.97]',
-                  !selected && 'bg-zinc-800/60 text-zinc-400',
-                )}
-                style={
-                  selected
-                    ? {
-                        backgroundColor: `${color}33`,
-                        color,
-                        boxShadow: `inset 0 0 0 1.5px ${color}`,
-                      }
-                    : undefined
-                }
-              >
-                <Icon size={17} strokeWidth={2.2} />
-              </button>
-            )
-          })}
-        </div>
-
-        <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Цвет</p>
-        <div className="flex flex-wrap gap-2.5 px-1 py-1">
-          {CATEGORY_COLORS.map((preset, index) => {
-            const selected = color === preset
-            return (
-              <button
-                key={preset}
-                type="button"
-                aria-label={`Цвет ${index + 1}`}
-                aria-pressed={selected}
-                onClick={() => setColor(preset)}
-                className="flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-150 active:scale-[0.97]"
-                style={{
-                  backgroundColor: preset,
-                  ...(selected
-                    ? { boxShadow: '0 0 0 2px #18181b, 0 0 0 4px #ffffff' }
-                    : {}),
-                }}
-              >
-                {selected ? (
-                  <Check size={16} strokeWidth={3} className="text-white drop-shadow" />
-                ) : null}
-              </button>
-            )
-          })}
-        </div>
-
-        {error ? (
-          <p role="alert" className="mt-4 rounded-2xl bg-red-500/10 px-4 py-3 text-[13px] text-red-400">
-            {error}
-          </p>
-        ) : null}
-
-        <Button type="submit" className="mt-5" disabled={saving || name.trim().length === 0}>
-          {saving ? (
-            <span className="flex items-center justify-center gap-2">
-              <Loader2 size={17} className="animate-spin" />
-              Создаём…
-            </span>
-          ) : (
-            'Создать'
-          )}
-        </Button>
-      </form>
-    </BottomSheet>
+      onSaved={onCreated}
+      zIndexClassName={zIndexClassName}
+    />
   )
 }

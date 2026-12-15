@@ -28,8 +28,9 @@ interface CategoryRule {
 }
 
 // Число перед «сом» / KGS. Пробелы — разделители тысяч, запятая/точка — копейки.
+// Квантификаторы ограничены, чтобы исключить катастрофический backtracking.
 const RAW_AMOUNT_RE =
-  /(\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:kgs|сом(?:ов|а)?)(?![а-яёa-z])/i
+  /(\d+(?:[ \u00A0\u202F]\d{3}){0,4}(?:[.,]\d{1,2})?|\d{1,3}(?:[.,]\d{3}){1,4}(?:[.,]\d{1,2})?)\s*(?:kgs|сом(?:ов|а)?)(?![а-яёa-z])/i
 
 // Уведомления банков часто заканчиваются строкой «Баланс: … сом». Если в
 // тексте есть другая сумма, предпочитаем её, чтобы не записать баланс.
@@ -152,9 +153,9 @@ function collectTokens(req: Request, body: Record<string, unknown>): string[] {
   }
 
   const authorization = req.headers.get('authorization')?.trim()
-  const bearerMatch = authorization?.match(/^Bearer\s+(.+)$/i)
+  const bearerMatch = authorization?.match(/^Bearer\s+(\S+)$/i)
   if (bearerMatch?.[1]) {
-    tokens.add(bearerMatch[1].trim())
+    tokens.add(bearerMatch[1])
   }
 
   if (typeof body.ingest_token === 'string' && body.ingest_token.trim()) {

@@ -3,9 +3,11 @@
  * - AppLockGuard — непрозрачный оверлей блокировки над всеми маршрутами
  */
 
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { useAppLock } from '../api/useAppLock'
 import { LockScreen } from './LockScreen'
+
+const LOCK_EXIT_MS = 300
 
 interface AppLockGuardProps {
   children: ReactNode
@@ -14,6 +16,29 @@ interface AppLockGuardProps {
 /** Прячет приложение, пока не введён PIN или не пройдена биометрия. */
 export function AppLockGuard({ children }: AppLockGuardProps) {
   const { locked, settings } = useAppLock()
+  const [overlayMounted, setOverlayMounted] = useState(locked)
+  const [closing, setClosing] = useState(false)
+
+  useEffect(() => {
+    if (locked) {
+      setOverlayMounted(true)
+      setClosing(false)
+      return
+    }
+    if (!overlayMounted) {
+      return
+    }
+
+    setClosing(true)
+    const timer = window.setTimeout(() => {
+      setOverlayMounted(false)
+      setClosing(false)
+    }, LOCK_EXIT_MS)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [locked, overlayMounted])
 
   return (
     <>
@@ -24,7 +49,9 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
       >
         {children}
       </div>
-      {locked ? <LockScreen settings={settings} /> : null}
+      {locked || overlayMounted ? (
+        <LockScreen settings={settings} closing={closing && !locked} />
+      ) : null}
     </>
   )
 }

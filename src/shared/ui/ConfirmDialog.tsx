@@ -9,6 +9,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string
   destructive?: boolean
   busy?: boolean
+  zIndexClassName?: string
   onConfirm: () => void
   onCancel: () => void
 }
@@ -22,11 +23,12 @@ export function ConfirmDialog({
   cancelLabel = 'Отмена',
   destructive = false,
   busy = false,
+  zIndexClassName = 'z-[60]',
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   return (
-    <BottomSheet open={open} title={title} onClose={onCancel} zIndexClassName="z-[60]">
+    <BottomSheet open={open} title={title} onClose={onCancel} zIndexClassName={zIndexClassName}>
       {description ? (
         <p className="mb-5 text-center text-[14px] leading-relaxed text-zinc-400">{description}</p>
       ) : null}

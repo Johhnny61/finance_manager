@@ -12,12 +12,15 @@ import { formatKgsPlain, formatMonthTitle } from '@/shared/lib/formatters'
 import { usePresence } from '@/shared/lib/usePresence'
 import type { MoneyKind } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
+import { SkeletonBlock } from '@/shared/ui/Skeleton'
 import type { CategoryShare, MonthlySummary } from '../model/types'
 
 const DONUT_SIZE = 180
 const DONUT_STROKE = 16
 const DONUT_RADIUS = 68
 const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS
+const CHART_CONTAINER_CLASS = 'h-[180px] w-[180px] min-h-[180px] min-w-[180px] shrink-0'
+const LIST_MIN_HEIGHT_CLASS = 'min-h-[92px]'
 
 interface TypeBreakdownSheetProps {
   type: MoneyKind | null
@@ -130,12 +133,16 @@ function TypeBreakdownContent({
 
   const typeLabel = type === 'income' ? 'Приход' : 'Расход'
   const monthLabel = formatMonthTitle(year, month).toLocaleLowerCase('ru-RU')
-  const showTransactionsSection = loading || transactions.length > 0
 
   return (
     <BottomSheet open={open} title={`${typeLabel} за ${monthLabel}`} onClose={onClose}>
-      <div className="rounded-3xl bg-black/25 px-4 pb-4 pt-5">
-        <div className="relative mx-auto flex h-44 w-44 items-center justify-center">
+      <div className="min-h-[240px] rounded-3xl bg-black/25 px-4 pb-4 pt-5">
+        <div
+          className={cn(
+            'relative mx-auto flex items-center justify-center',
+            CHART_CONTAINER_CLASS,
+          )}
+        >
           <DonutChart items={breakdown} total={total} />
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4">
             <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
@@ -147,110 +154,121 @@ function TypeBreakdownContent({
           </div>
         </div>
 
-        {breakdown.length === 0 ? (
-          <p className="mt-1 text-center text-[13px] text-zinc-500">
-            Операций за этот месяц нет
-          </p>
-        ) : (
-          <>
-            <p className="mt-1 text-center text-[11px] text-zinc-500">
-              Нажмите на категорию, чтобы отфильтровать список
+        <div className={cn('mt-1', LIST_MIN_HEIGHT_CLASS)}>
+          {breakdown.length === 0 ? (
+            <p className="text-center text-[13px] text-zinc-500">
+              Операций за этот месяц нет
             </p>
-            <div className="mt-4 space-y-1.5">
-              {breakdown.map((item) => {
-                const key = shareCategoryKey(item)
-                const selected = selectedCategory === key
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setSelectedCategory((current) => (current === key ? null : key))}
-                    className={cn(
-                      'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-transform duration-150 active:scale-[0.97]',
-                      selected ? 'bg-zinc-800' : 'bg-black/20',
-                    )}
-                  >
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-zinc-100">
-                      {item.category_name}
-                    </span>
-                    <span className="w-10 shrink-0 text-right text-[13px] tabular-nums text-zinc-400">
-                      {Math.round(item.share * 100)}%
-                    </span>
-                    <span className="shrink-0 text-right text-[14px] font-semibold tabular-nums text-zinc-200">
-                      {formatKgsPlain(item.amount)}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </>
-        )}
+          ) : (
+            <>
+              <p className="text-center text-[11px] text-zinc-500">
+                Нажмите на категорию, чтобы отфильтровать список
+              </p>
+              <div className="mt-4 space-y-1.5">
+                {breakdown.map((item) => {
+                  const key = shareCategoryKey(item)
+                  const selected = selectedCategory === key
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSelectedCategory((current) => (current === key ? null : key))}
+                      className={cn(
+                        'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-transform duration-150 active:scale-[0.97]',
+                        selected ? 'bg-zinc-800' : 'bg-black/20',
+                      )}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-zinc-100">
+                        {item.category_name}
+                      </span>
+                      <span className="w-10 shrink-0 text-right text-[13px] tabular-nums text-zinc-400">
+                        {Math.round(item.share * 100)}%
+                      </span>
+                      <span className="shrink-0 text-right text-[14px] font-semibold tabular-nums text-zinc-200">
+                        {formatKgsPlain(item.amount)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      {showTransactionsSection ? (
-        <div className="mt-5">
-          <div className="relative">
-            <Search
-              size={16}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Поиск по комментарию или категории"
-              className="h-11 w-full rounded-2xl bg-zinc-800 pl-10 pr-10 text-[16px] text-white outline-none placeholder:text-zinc-600"
-            />
-            {search ? (
-              <button
-                type="button"
-                aria-label="Очистить поиск"
-                onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-zinc-700 text-zinc-300 transition-transform duration-150 active:scale-[0.97]"
-              >
-                <X size={14} />
-              </button>
-            ) : null}
-          </div>
-
-          {selectedCategory ? (
-            <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-zinc-800/70 px-3 py-2 text-[12px]">
-              <span className="min-w-0 truncate text-zinc-300">
-                Категория: {selectedCategoryName ?? 'выбрана'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory(null)}
-                className="shrink-0 font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
-              >
-                Сбросить
-              </button>
-            </div>
+      <div className="mt-5">
+        <div className="relative">
+          <Search
+            size={16}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Поиск по комментарию или категории"
+            className="h-11 w-full rounded-2xl bg-zinc-800 pl-10 pr-10 text-[16px] text-white outline-none placeholder:text-zinc-600"
+          />
+          {search ? (
+            <button
+              type="button"
+              aria-label="Очистить поиск"
+              onClick={() => setSearch('')}
+              className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-zinc-700 text-zinc-300 transition-transform duration-150 active:scale-[0.97]"
+            >
+              <X size={14} />
+            </button>
           ) : null}
-
-          <div className="mt-4">
-            {loading ? (
-              <div className="h-40 rounded-3xl bg-zinc-900" />
-            ) : (
-              <TransactionList
-                transactions={filteredTransactions}
-                categories={categories}
-                onSelect={(transaction) => onSelectTransaction?.(transaction)}
-                emptyMessage={
-                  search.trim() || selectedCategory
-                    ? 'По выбранным условиям ничего не найдено'
-                    : `Операций (${type === 'income' ? 'прихода' : 'расхода'}) за этот месяц нет`
-                }
-              />
-            )}
-          </div>
         </div>
-      ) : null}
+
+        {selectedCategory ? (
+          <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-zinc-800/70 px-3 py-2 text-[12px]">
+            <span className="min-w-0 truncate text-zinc-300">
+              Категория: {selectedCategoryName ?? 'выбрана'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory(null)}
+              className="shrink-0 font-semibold text-white transition-transform duration-150 active:scale-[0.97]"
+            >
+              Сбросить
+            </button>
+          </div>
+        ) : null}
+
+        <div className="mt-4 min-h-[168px]">
+          {loading ? (
+            <div className="space-y-3 rounded-3xl bg-zinc-900 p-3" aria-label="Загрузка операций">
+              {[0, 1, 2].map((index) => (
+                <div key={index} className="flex items-center gap-3">
+                  <SkeletonBlock className="h-10 w-10 shrink-0 rounded-full" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <SkeletonBlock className="h-4 w-1/2" />
+                    <SkeletonBlock className="h-3 w-1/3" />
+                  </div>
+                  <SkeletonBlock className="h-4 w-16 shrink-0" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <TransactionList
+              transactions={filteredTransactions}
+              categories={categories}
+              onSelect={(transaction) => onSelectTransaction?.(transaction)}
+              emptyMessage={
+                search.trim() || selectedCategory
+                  ? 'По выбранным условиям ничего не найдено'
+                  : `Операций (${type === 'income' ? 'прихода' : 'расхода'}) за этот месяц нет`
+              }
+            />
+          )}
+        </div>
+      </div>
     </BottomSheet>
   )
 }
@@ -314,8 +332,10 @@ function DonutChart({ items, total }: DonutChartProps) {
 
   return (
     <svg
+      width={DONUT_SIZE}
+      height={DONUT_SIZE}
       viewBox={`0 0 ${DONUT_SIZE} ${DONUT_SIZE}`}
-      className="h-44 w-44 -rotate-90"
+      className={cn(CHART_CONTAINER_CLASS, '-rotate-90')}
       aria-hidden="true"
     >
       <circle

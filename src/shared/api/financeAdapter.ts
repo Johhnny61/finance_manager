@@ -9,6 +9,7 @@ import type {
   DbUpdateTransaction,
 } from '@/shared/model/database'
 import {
+  DEMO_USER_ID,
   getDemoCategories,
   getDemoProfile,
   getDemoTransactions,
@@ -21,10 +22,11 @@ import { notifyFinanceChanges } from './financeEvents'
 import { getSupabaseClient } from './supabaseClient'
 
 export interface FinanceAdapter {
+  getCurrentUserId(): Promise<string | null>
   listCategories(userId?: string): Promise<DbCategory[]>
   createCategory(payload: DbCreateCategory): Promise<DbCategory>
-  updateCategory(id: string, payload: DbUpdateCategory): Promise<DbCategory>
-  deleteCategory(id: string): Promise<void>
+  updateCategory(id: string, payload: DbUpdateCategory, userId?: string): Promise<DbCategory>
+  deleteCategory(id: string, userId?: string): Promise<void>
   listTransactions(): Promise<DbTransaction[]>
   createTransaction(payload: DbCreateTransaction): Promise<DbTransaction>
   updateTransaction(id: string, payload: DbUpdateTransaction): Promise<DbTransaction>
@@ -86,6 +88,9 @@ function mapProfileRow(row: Record<string, unknown>): DbProfile {
     ingest_token: typeof row.ingest_token === 'string' ? row.ingest_token : '',
     initial_balance: Number.isFinite(parsedBalance) ? parsedBalance : 0,
     initial_balance_set: row.initial_balance_set === true,
+    hidden_category_ids: Array.isArray(row.hidden_category_ids)
+      ? row.hidden_category_ids.filter((id): id is string => typeof id === 'string')
+      : [],
     created_at: String(row.created_at),
     updated_at: String(row.updated_at ?? row.created_at),
   }
@@ -97,8 +102,15 @@ function generateIngestToken(): string {
 }
 
 const demoAdapter: FinanceAdapter = {
-  async listCategories() {
-    return getDemoCategories()
+  async getCurrentUserId() {
+    return DEMO_USER_ID
+  },
+  async listCategories(userId) {
+    const rows = getDemoCategories()
+    if (!userId) {
+      return rows
+    }
+    return rows.filter((row) => row.user_id === null || row.user_id === userId)
   },
   async createCategory(payload) {
     const row: DbCategory = {
@@ -107,24 +119,37 @@ const demoAdapter: FinanceAdapter = {
       icon: payload.icon,
       color: payload.color,
       kind: payload.kind,
-      user_id: payload.user_id ?? 'demo-user',
+      user_id: payload.user_id ?? DEMO_USER_ID,
       created_at: new Date().toISOString(),
     }
     setDemoCategories([...getDemoCategories(), row])
     return row
   },
-  async updateCategory(id, payload) {
+  async updateCategory(id, payload, userId) {
     const rows = getDemoCategories()
     const current = rows.find((row) => row.id === id)
     if (!current) {
       throw new Error('Категория не найдена')
     }
+    const ownerId = userId ?? DEMO_USER_ID
+    if (current.user_id === null || current.user_id !== ownerId) {
+      throw new Error('Эту категорию нельзя изменить')
+    }
     const next: DbCategory = { ...current, ...payload }
     setDemoCategories(rows.map((row) => (row.id === id ? next : row)))
     return next
   },
-  async deleteCategory(id) {
-    setDemoCategories(getDemoCategories().filter((row) => row.id !== id))
+  async deleteCategory(id, userId) {
+    const rows = getDemoCategories()
+    const current = rows.find((row) => row.id === id)
+    if (!current) {
+      throw new Error('Категория не найдена')
+    }
+    const ownerId = userId ?? DEMO_USER_ID
+    if (current.user_id === null || current.user_id !== ownerId) {
+      throw new Error('Эту категорию нельзя удалить')
+    }
+    setDemoCategories(rows.filter((row) => row.id !== id))
   },
   async listTransactions() {
     return getDemoTransactions().toSorted(
@@ -179,7 +204,18 @@ const demoAdapter: FinanceAdapter = {
   async signOut() {},
 }
 
+async function getAuthenticatedUserId(): Promise<string | null> {
+  const { data, error } = await getSupabaseClient().auth.getUser()
+  if (error) {
+    throw error
+  }
+  return data.user?.id ?? null
+}
+
 const supabaseAdapter: FinanceAdapter = {
+  async getCurrentUserId() {
+    return getAuthenticatedUserId()
+  },
   async listCategories(userId) {
     const supabase = getSupabaseClient()
 
@@ -238,11 +274,17 @@ const supabaseAdapter: FinanceAdapter = {
     notifyFinanceChanges()
     return mapCategoryRow(data as Record<string, unknown>)
   },
-  async updateCategory(id, payload) {
+  async updateCategory(id, payload, userId) {
+    const resolvedUserId = userId ?? (await getAuthenticatedUserId())
+    if (!resolvedUserId) {
+      throw new Error('Требуется авторизация')
+    }
+
     const { data, error } = await getSupabaseClient()
       .from('categories')
       .update(payload)
       .eq('id', id)
+      .eq('user_id', resolvedUserId)
       .select('*')
       .single()
 
@@ -253,10 +295,24 @@ const supabaseAdapter: FinanceAdapter = {
     notifyFinanceChanges()
     return mapCategoryRow(data as Record<string, unknown>)
   },
-  async deleteCategory(id) {
-    const { error } = await getSupabaseClient().from('categories').delete().eq('id', id)
+  async deleteCategory(id, userId) {
+    const resolvedUserId = userId ?? (await getAuthenticatedUserId())
+    if (!resolvedUserId) {
+      throw new Error('Требуется авторизация')
+    }
+
+    const { data, error } = await getSupabaseClient()
+      .from('categories')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', resolvedUserId)
+      .select('id')
+
     if (error) {
       throw error
+    }
+    if (!data || data.length === 0) {
+      throw new Error('Категория не найдена')
     }
     notifyFinanceChanges()
   },

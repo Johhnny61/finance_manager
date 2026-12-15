@@ -47,6 +47,7 @@ export interface DbProfile {
   ingest_token: string
   initial_balance: number
   initial_balance_set: boolean
+  hidden_category_ids: string[]
   created_at: string
   updated_at: string
 }
@@ -54,6 +55,7 @@ export interface DbProfile {
 export interface DbUpdateProfile {
   initial_balance?: number
   initial_balance_set?: boolean
+  hidden_category_ids?: string[]
 }
 
 export interface DbCreateTransaction {

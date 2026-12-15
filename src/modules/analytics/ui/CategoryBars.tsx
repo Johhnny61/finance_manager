@@ -1,8 +1,38 @@
 import { formatKgsPlain } from '@/shared/lib/formatters'
+import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
 import type { MonthlySummary } from '../model/types'
 
 interface CategoryBarsProps {
   summary: MonthlySummary
+}
+
+export function CategoryBarsSkeleton() {
+  return (
+    <div
+      className="space-y-4 rounded-3xl bg-zinc-900 p-4"
+      role="status"
+      aria-label="Загрузка расходов по категориям"
+    >
+      <h3 className="text-[15px] font-semibold">
+        <SkeletonText sample="Расходы по категориям" />
+      </h3>
+      {[0, 1, 2].map((index) => (
+        <div key={index}>
+          <div className="mb-1.5 flex items-center justify-between gap-3 text-[13px]">
+            <span className="text-zinc-300">
+              <SkeletonText sample="Продукты" />
+            </span>
+            <span className="shrink-0 text-zinc-400">
+              <SkeletonText sample="9 999 сом" />
+            </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
+            <SkeletonBlock className="h-full w-1/2 rounded-full" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function CategoryBars({ summary }: CategoryBarsProps) {
