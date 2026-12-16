@@ -3,11 +3,11 @@
  * - ProfilePage — профиль и локальные настройки безопасности
  */
 
-import { Building2, ChevronRight, LogOut, Wallet } from 'lucide-react'
+import { Building2, ChevronRight, LogOut, Smartphone, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SecuritySettings } from '@/modules/lock'
-import { OnboardingWizard } from '@/modules/onboarding'
+import { OnboardingWizard, ShortcutInstallGuide } from '@/modules/onboarding'
 import { BalanceSheet } from '@/modules/profile'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
@@ -24,6 +24,7 @@ const BANK_LABELS: Record<DbBankId, string> = {
   optima: 'Optima Bank',
   demir: 'DemirBank',
   kicb: 'KICB',
+  simbank: 'Simbank (Simba)',
   other: 'Другой банк',
 }
 
@@ -182,6 +183,28 @@ export function ProfilePage() {
           </span>
           <ChevronRight size={18} className="shrink-0 text-zinc-500" />
         </button>
+      ) : null}
+
+      {remote ? (
+        <section className="mb-6 space-y-3">
+          <div className="flex items-center gap-2 px-1">
+            <Smartphone size={17} className="text-emerald-400" />
+            <h2 className="text-[16px] font-semibold">Автоучёт операций на iPhone</h2>
+          </div>
+          <p className="px-1 text-[12px] leading-relaxed text-zinc-500">
+            Готовые шорткаты для банковских пушей и Apple Pay. Установка занимает пару минут.
+          </p>
+          {loading || !profile ? (
+            <p className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4 text-[12px] text-zinc-500">
+              Загружаем токен и шорткаты…
+            </p>
+          ) : (
+            <ShortcutInstallGuide
+              ingestToken={profile.ingest_token}
+              trackedBanks={profile.tracked_banks}
+            />
+          )}
+        </section>
       ) : null}
 
       <SecuritySettings />

@@ -11,14 +11,11 @@ import {
   Building2,
   Check,
   CircleCheck,
-  Copy,
-  KeyRound,
-  Link2,
   LoaderCircle,
   Smartphone,
   Wallet,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { cn } from '@/shared/lib/cn'
 import { usePresence } from '@/shared/lib/usePresence'
@@ -26,6 +23,7 @@ import type { DbBankId, DbProfile, DbUpdateProfile } from '@/shared/model/databa
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { Toggle } from '@/shared/ui/Toggle'
+import { ShortcutInstallGuide } from './ShortcutInstallGuide'
 
 const PHONE_PREFIX = '996'
 
@@ -44,6 +42,7 @@ const BANK_OPTIONS: readonly BankOption[] = [
   { id: 'mbank', name: 'MBANK' },
   { id: 'bakai', name: 'Bakai Bank' },
   { id: 'optima', name: 'Optima Bank' },
+  { id: 'simbank', name: 'Simbank (Simba)' },
   { id: 'demir', name: 'DemirBank' },
   { id: 'kicb', name: 'KICB' },
   { id: 'other', name: 'Другой банк' },
@@ -53,10 +52,6 @@ const BANK_IDS: readonly string[] = BANK_OPTIONS.map((bank) => bank.id)
 
 function isBankId(value: unknown): value is DbBankId {
   return typeof value === 'string' && BANK_IDS.includes(value)
-}
-
-function getBankName(id: DbBankId): string {
-  return BANK_OPTIONS.find((bank) => bank.id === id)?.name ?? id
 }
 
 function resolveTrackedBanks(
@@ -100,40 +95,6 @@ function formatPhone(digits: string): string {
 
 function isValidPhone(digits: string): boolean {
   return /^996\d{9}$/.test(digits)
-}
-
-async function copyText(text: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // Safari / WebView могут запретить Clipboard API — пробуем fallback.
-    }
-  }
-
-  if (typeof document === 'undefined') {
-    return false
-  }
-
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.setAttribute('readonly', '')
-  textarea.style.position = 'fixed'
-  textarea.style.top = '-9999px'
-  textarea.style.left = '-9999px'
-  textarea.style.opacity = '0'
-
-  try {
-    document.body.appendChild(textarea)
-    textarea.select()
-    textarea.setSelectionRange(0, textarea.value.length)
-    return document.execCommand('copy')
-  } catch {
-    return false
-  } finally {
-    textarea.remove()
-  }
 }
 
 export interface OnboardingWizardProps {
@@ -190,9 +151,6 @@ function OnboardingWizardContent({
   )
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [copyError, setCopyError] = useState('')
-  const copyTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (initialProfile !== undefined) {
@@ -233,25 +191,9 @@ function OnboardingWizardContent({
     }
   }, [initialProfile, reloadKey])
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current)
-      }
-    }
-  }, [])
-
-  const ingestUrl = useMemo(() => {
-    const base = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/$/, '')
-    return base ? `${base}/functions/v1/ingest-transaction` : ''
-  }, [])
-
   const phoneValid = isValidPhone(phoneDigits)
   const phoneError = phoneTouched && !phoneValid ? 'Введите 9 цифр после +996' : ''
   const ingestToken = profile?.ingest_token ?? ''
-  const appleJsonTemplate =
-    '{"source": "apple_wallet", "amount": Сумма, "merchant": Продавец, "card": Карта}'
-  const appleJsonWithToken = `{"source": "apple_wallet", "amount": Сумма, "merchant": Продавец, "card": Карта, "ingest_token": "${ingestToken}"}`
 
   const handlePrimaryBankChange = (nextBank: DbBankId) => {
     setPrimaryBank(nextBank)
@@ -276,29 +218,6 @@ function OnboardingWizardContent({
         ? current.filter((id) => id !== bankId)
         : [...current, bankId],
     )
-  }
-
-  const handleCopy = async (key: string, text: string) => {
-    if (!text) {
-      setCopyError('Нечего копировать: значение не задано')
-      return
-    }
-
-    const copiedOk = await copyText(text)
-    if (!copiedOk) {
-      setCopyError('Не удалось скопировать. Выделите текст и скопируйте вручную.')
-      return
-    }
-
-    setCopyError('')
-    setCopiedKey(key)
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current)
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopiedKey(null)
-      copyTimerRef.current = null
-    }, 2000)
   }
 
   const buildPayload = (): DbUpdateProfile => ({
@@ -626,170 +545,18 @@ function OnboardingWizardContent({
               <div className="rounded-3xl bg-emerald-500/10 p-4">
                 <p className="flex items-center gap-2 text-[14px] font-semibold text-emerald-300">
                   <CircleCheck size={17} />
-                  Осталось добавить шорткаты
+                  Осталось установить шорткаты
                 </p>
                 <p className="mt-1 text-[12px] leading-relaxed text-emerald-200/70">
-                  Скопируйте URL и токен, затем перенесите шаблоны в приложение «Команды» на
-                  iPhone.
+                  Скопируйте токен и установите готовые шорткаты в 1 тап, затем включите
+                  автозапуск в приложении «Команды» на iPhone.
                 </p>
               </div>
 
-              <section className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4">
-                <p className="flex items-center gap-2 text-[13px] font-semibold text-zinc-200">
-                  <Link2 size={15} className="text-emerald-400" />
-                  URL эндпоинта
-                </p>
-                <code className="mt-2 block select-all break-all rounded-2xl bg-black px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-300">
-                  {ingestUrl || 'VITE_SUPABASE_URL не настроен'}
-                </code>
-                <CopyAction
-                  className="mt-2.5"
-                  copied={copiedKey === 'endpoint'}
-                  disabled={!ingestUrl}
-                  label="Скопировать URL"
-                  onCopy={() => void handleCopy('endpoint', ingestUrl)}
-                />
-
-                <div className="mt-4 flex items-center gap-2">
-                  <KeyRound size={15} className="text-emerald-400" />
-                  <p className="text-[13px] font-semibold text-zinc-200">
-                    Код подключения (ingest_token)
-                  </p>
-                </div>
-                <code className="mt-2 block select-all break-all rounded-2xl bg-black px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-300">
-                  {ingestToken || '—'}
-                </code>
-                <CopyAction
-                  className="mt-2.5"
-                  copied={copiedKey === 'token'}
-                  disabled={!ingestToken}
-                  label="Скопировать токен"
-                  onCopy={() => void handleCopy('token', ingestToken)}
-                />
-
-                <p className="mt-3 text-[12px] leading-relaxed text-zinc-500">
-                  Токен передавайте в заголовке{' '}
-                  <span className="font-mono text-zinc-300">x-ingest-token</span>, полем{' '}
-                  <span className="font-mono text-zinc-300">"ingest_token"</span> в JSON или
-                  параметром <span className="font-mono text-zinc-300">?ingest_token=…</span> в
-                  URL.
-                </p>
-              </section>
-
-              {bankPush ? (
-                trackedBanks.map((bankId) => {
-                  const bankLabel = getBankName(bankId)
-                  const jsonTemplate = `{"source": "bank_push", "bank": "${bankId}", "raw_text": PushText}`
-                  const jsonWithToken = `{"source": "bank_push", "bank": "${bankId}", "raw_text": PushText, "ingest_token": "${ingestToken}"}`
-                  return (
-                    <section
-                      key={bankId}
-                      className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[14px] font-semibold text-zinc-100">
-                          Шорткат 1 · {bankLabel}
-                        </p>
-                        <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
-                          {bankId}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
-                        Универсальная автоматизация для пуша {bankLabel}.
-                      </p>
-                      <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-[12px] leading-relaxed text-zinc-400">
-                        <li>«Команды» → «Автоматизация» → «+» → «Уведомление».</li>
-                        <li>
-                          Выберите приложение {bankLabel} и включите «Немедленный запуск».
-                        </li>
-                        <li>Добавьте действие «Получить текст из уведомления».</li>
-                        <li>
-                          Добавьте «Получить содержимое URL»: метод POST, URL выше, тело — JSON
-                          ниже. Токен — в заголовок{' '}
-                          <span className="font-mono text-zinc-300">x-ingest-token</span> или
-                          полем <span className="font-mono text-zinc-300">ingest_token</span>.
-                        </li>
-                      </ol>
-                      <pre className="mt-3 overflow-x-auto rounded-2xl bg-black px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-300">
-                        {jsonTemplate}
-                      </pre>
-                      <div className="mt-2.5 grid grid-cols-2 gap-2">
-                        <CopyAction
-                          copied={copiedKey === `json-${bankId}`}
-                          label="Скопировать JSON"
-                          onCopy={() => void handleCopy(`json-${bankId}`, jsonTemplate)}
-                        />
-                        <CopyAction
-                          copied={copiedKey === `json-token-${bankId}`}
-                          disabled={!ingestToken}
-                          label="JSON с токеном"
-                          onCopy={() =>
-                            void handleCopy(`json-token-${bankId}`, jsonWithToken)
-                          }
-                        />
-                      </div>
-                    </section>
-                  )
-                })
-              ) : (
-                <p className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4 text-[12px] leading-relaxed text-zinc-500">
-                  Ловля пушей выключена. Включите её на предыдущем шаге, чтобы получить шаблон
-                  шортката для банка.
-                </p>
-              )}
-
-              {appleWallet ? (
-                <section className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[14px] font-semibold text-zinc-100">
-                      Шорткат 2 · Apple Wallet
-                    </p>
-                    <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
-                      apple_wallet
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
-                    Автоматизация оплат через Apple Pay.
-                  </p>
-                  <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-[12px] leading-relaxed text-zinc-400">
-                    <li>
-                      «Команды» → «Автоматизация» → «+» → «Транзакция» (Wallet / Apple Pay).
-                    </li>
-                    <li>Выберите карты и включите «Немедленный запуск».</li>
-                    <li>
-                      Добавьте «Получить содержимое URL»: метод POST, URL выше, тело — JSON
-                      ниже. Токен — в заголовок{' '}
-                      <span className="font-mono text-zinc-300">x-ingest-token</span> или полем{' '}
-                      <span className="font-mono text-zinc-300">ingest_token</span>.
-                    </li>
-                  </ol>
-                  <pre className="mt-3 overflow-x-auto rounded-2xl bg-black px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-300">
-                    {appleJsonTemplate}
-                  </pre>
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
-                    <CopyAction
-                      copied={copiedKey === 'apple-json'}
-                      label="Скопировать JSON"
-                      onCopy={() => void handleCopy('apple-json', appleJsonTemplate)}
-                    />
-                    <CopyAction
-                      copied={copiedKey === 'apple-json-token'}
-                      disabled={!ingestToken}
-                      label="JSON с токеном"
-                      onCopy={() => void handleCopy('apple-json-token', appleJsonWithToken)}
-                    />
-                  </div>
-                </section>
-              ) : null}
-
-              {copyError ? (
-                <p
-                  role="alert"
-                  className="rounded-2xl bg-red-500/10 px-4 py-3 text-[12px] leading-relaxed text-red-400"
-                >
-                  {copyError}
-                </p>
-              ) : null}
+              <ShortcutInstallGuide
+                ingestToken={ingestToken}
+                trackedBanks={trackedBanks}
+              />
 
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="secondary" disabled={saving} onClick={() => setStep(2)}>
@@ -817,30 +584,3 @@ function OnboardingWizardContent({
   )
 }
 
-interface CopyActionProps {
-  copied: boolean
-  label: string
-  onCopy: () => void
-  disabled?: boolean
-  className?: string
-}
-
-function CopyAction({ copied, label, onCopy, disabled = false, className }: CopyActionProps) {
-  return (
-    <Button
-      variant="secondary"
-      disabled={disabled}
-      onClick={onCopy}
-      className={cn('h-11 text-[13px]', className)}
-    >
-      <span className="flex items-center justify-center gap-2">
-        {copied ? (
-          <Check size={15} className="text-emerald-400" />
-        ) : (
-          <Copy size={15} />
-        )}
-        {copied ? 'Скопировано' : label}
-      </span>
-    </Button>
-  )
-}

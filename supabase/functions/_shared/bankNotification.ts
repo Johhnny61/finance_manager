@@ -1,0 +1,681 @@
+/**
+ * Regex-парсер push-уведомлений банков КР: Bakai, MBANK, OptimaBank, Simbank.
+ *
+ * Модуль не использует Deno API, поэтому его можно проверять обычным Node.
+ * На вход принимает уже собранный текст уведомления (title + body или raw_text).
+ */
+
+export type BankId = 'mbank' | 'bakai' | 'optima' | 'simbank'
+export type BankTransactionType = 'income' | 'expense'
+
+export interface ParsedBankNotification {
+  bank: BankId | null
+  type: BankTransactionType
+  amount: number
+  merchantName: string | null
+  balance: number | null
+}
+
+const MAX_MERCHANT_LENGTH = 200
+
+const BANK_SIGNATURES: ReadonlyArray<{ bank: BankId; pattern: RegExp }> = [
+  {
+    bank: 'simbank',
+    pattern:
+      /(?:^|[^\p{L}\p{N}])(?:sim\s*bank|simba|сим\s*банк|симба)(?=$|[^\p{L}\p{N}])/iu,
+  },
+  {
+    bank: 'mbank',
+    pattern:
+      /(?:^|[^\p{L}\p{N}])(?:mbank|m[-\s]*bank|м\s*-?\s*банк|maanavan)(?=$|[^\p{L}\p{N}])/iu,
+  },
+  {
+    bank: 'bakai',
+    pattern:
+      /(?:^|[^\p{L}\p{N}])(?:bakai(?:\s*bank)?|бакай(?:\s*банк)?)(?=$|[^\p{L}\p{N}])/iu,
+  },
+  {
+    bank: 'optima',
+    pattern:
+      /(?:^|[^\p{L}\p{N}])(?:optima(?:\s*bank)?|оптима(?:\s*банк)?)(?=$|[^\p{L}\p{N}])/iu,
+  },
+]
+
+/** Определяет банк по названию приложения или по сигнатурам в тексте. */
+export function detectBank(value?: string | null): BankId | null {
+  const text = value?.trim()
+  if (!text) {
+    return null
+  }
+
+  for (const signature of BANK_SIGNATURES) {
+    if (signature.pattern.test(text)) {
+      return signature.bank
+    }
+  }
+
+  return null
+}
+
+// Сумма с валютой: «1 234,56 KGS», «450 сом», «сом 450».
+const MONEY_NUMBER_SOURCE =
+  String.raw`[+\-−]?(?:\d{1,3}(?:[ \u00A0\u202F'.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)`
+
+// Сумма без валюты, но с десятичной частью или разрядами: «250.00», «1 250».
+const STRICT_MONEY_NUMBER_SOURCE =
+  String.raw`[+\-−]?(?:\d{1,3}(?:[ \u00A0\u202F']\d{3})+(?:[.,]\d{1,2})?|\d+[.,]\d{1,2})`
+
+const MONEY_SUFFIX_RE = new RegExp(
+  String.raw`(${MONEY_NUMBER_SOURCE})\s*(?:kgs|kgz|сом(?:ов|а)?)(?![\p{L}\p{N}])`,
+  'giu',
+)
+
+const MONEY_PREFIX_RE = new RegExp(
+  String.raw`(?:kgs|kgz|сом(?:ов|а)?)\s*(${MONEY_NUMBER_SOURCE})(?![\p{L}\p{N}])`,
+  'giu',
+)
+
+const BALANCE_RE = new RegExp(
+  String.raw`(?:баланс(?:\s+(?:после\s+операции|карты))?|остаток(?:\s+(?:на\s+счет[еу]|средств))?|доступн(?:ый|о)(?:\s+(?:остаток|к\s+использованию))?|balance(?:\s+after\s+transaction)?|available(?:\s+balance)?)[^\d\n+\-−]{0,30}(${MONEY_NUMBER_SOURCE})`,
+  'iu',
+)
+
+const LABELED_AMOUNT_RE = new RegExp(
+  String.raw`(?:сумма(?:\s+операции)?|amount)\s*[:\-—–]?\s*(${STRICT_MONEY_NUMBER_SOURCE})(?![\p{L}\p{N}])`,
+  'iu',
+)
+
+const ACTION_AMOUNT_RE = new RegExp(
+  String.raw`(?:списание|списано|оплата|оплачено|покупка|перевод|зачисление|пополнение|снятие|платеж|платёж)\s*[:\-—–]?\s*(${STRICT_MONEY_NUMBER_SOURCE})(?![\p{L}\p{N}])`,
+  'iu',
+)
+
+const ACTION_CONTEXT_RE =
+  /(?:списан|оплат|покуп|перевод|перевел|зачисл|пополн|снят|платеж|платёж|поступл|расход|приход|amount|сумма|payment|purchase|transfer|deposit|withdrawal)/iu
+
+const FEE_CONTEXT_RE = /(?:комисси|сбор|fee)/iu
+
+const INCOME_MARKERS = [
+  'зачислен',
+  'зачисление',
+  'пополнен',
+  'пополнение',
+  'поступлен',
+  'поступление',
+  'перевод поступил',
+  'перевод получен',
+  'вам перевели',
+  'вам поступило',
+  'получили',
+  'получен',
+  'получено',
+  'возврат',
+  'кэшбэк',
+  'кешбэк',
+  'cashback',
+  'начислен',
+  'приход',
+  'доход',
+  'deposit',
+  'incoming',
+  'received',
+  'refund',
+  'reversal',
+]
+
+// «Перевод 1000 сом от Айбека» — доход, хотя слово «перевод» само по себе
+// обычно означает расход. Такие уточняющие обороты проверяем раньше общих слов.
+const INCOME_PHRASE_PATTERNS: readonly RegExp[] = [
+  /(?:зачислен|пополнен|поступлен|начислен|возврат|кэшбэк|кешбэк|cashback|refund|reversal)/iu,
+  /(?:перевод|перечисление)[^.!?\n]{0,80}(?<![\p{L}\p{N}])(?:от|поступил|получен|зачислен)(?![\p{L}\p{N}])/iu,
+  /(?:вам|на\s+ваш[уа]?\s+карт)/iu,
+]
+
+const EXPENSE_MARKERS = [
+  'списан',
+  'списание',
+  'оплата',
+  'оплачено',
+  'оплатили',
+  'покупка',
+  'купили',
+  'перевод',
+  'перевели',
+  'снятие',
+  'сняли',
+  'платеж',
+  'платёж',
+  'дебет',
+  'расход',
+  'потрачено',
+  'payment',
+  'purchase',
+  'transfer',
+  'withdrawal',
+  'withdraw',
+  'debit',
+]
+
+const MERCHANT_LABEL_PATTERNS: readonly RegExp[] = [
+  /(?:мерчант|магазин|торговая\s+точка|торговой\s+точке|точка\s+обслуживания|место\s+покупки|место|получатель|получателя|отправитель|отправителя|контрагент|назначение(?:\s+платежа)?|описание(?:\s+операции)?|комментарий|кому|от\s+кого|фио)\s*[:\-—–]?\s*([^\n\r;]{2,120})/iu,
+  /(?:^|\n)\s*(?:от|from)\s*[:\-—–]\s*([^\n\r;]{2,120})/iu,
+  /(?:перевод|перевели|переведено|отправлено|получено|зачисление|пополнение|возврат)\s+(?:от|для|пользователю|получателю|отправителю)\s+([^\n\r;]{2,120})/iu,
+  /["«„“]([^"»“”\n\r]{2,80})["»“”]/u,
+]
+
+const MERCHANT_ACTION_PATTERNS: readonly RegExp[] = [
+  /(?:оплата|оплачено|оплатили|покупка|купили|платеж|платёж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили)\s+(?:в|во|на|у|для|от|из|через|по|к|ко|пользователю|получателю|отправителю)?\s*([^\n\r;]{2,120})/iu,
+  /(?:в|во|на|у)\s+([A-ZА-ЯЁ«"][^\n\r;]{1,80})/iu,
+]
+
+const BANK_MERCHANT_PATTERNS: Record<BankId, readonly RegExp[]> = {
+  mbank: [
+    /(?:получатель|отправитель|кому|от\s+кого|от)\s*[:\-—–]\s*([^\n\r;]{2,120})/iu,
+  ],
+  bakai: [
+    /(?:мерчант|торговая\s+точка|место\s+покупки|магазин)\s*[:\-—–]?\s*([^\n\r;]{2,120})/iu,
+  ],
+  optima: [
+    /(?:место|описание|назначение(?:\s+платежа)?)\s*[:\-—–]?\s*([^\n\r;]{2,120})/iu,
+  ],
+  simbank: [
+    /(?:пользовател[ья]|получател[ья]|отправител[ья])\s*[:\-—–]?\s*([^\n\r;]{2,120})/iu,
+  ],
+}
+
+const MERCHANT_TECH_WORDS = new Set([
+  'оплата',
+  'оплачено',
+  'оплатили',
+  'покупка',
+  'купили',
+  'платеж',
+  'платёж',
+  'списание',
+  'списали',
+  'перевод',
+  'перевели',
+  'зачисление',
+  'зачислили',
+  'пополнение',
+  'пополнили',
+  'снятие',
+  'сняли',
+  'поступление',
+  'получили',
+  'отправили',
+  'расход',
+  'приход',
+  'доход',
+  'дебет',
+  'кредит',
+  'баланс',
+  'остаток',
+  'доступно',
+  'доступный',
+  'карта',
+  'карты',
+  'карте',
+  'счет',
+  'счёт',
+  'счета',
+  'счёта',
+  'операция',
+  'операции',
+  'транзакция',
+  'уведомление',
+  'sms',
+  'push',
+  'код',
+  'otp',
+  'дата',
+  'время',
+  'комиссия',
+  'сумма',
+  'kgs',
+  'kgz',
+  'сом',
+  'сомов',
+  'сома',
+  'bank',
+  'банк',
+  'получатель',
+  'получателя',
+  'получателю',
+  'отправитель',
+  'отправителя',
+  'отправителю',
+  'мерчант',
+  'магазин',
+  'место',
+  'назначение',
+  'описание',
+  'комментарий',
+  'фио',
+  'торговая',
+  'точка',
+  'обслуживания',
+  'в',
+  'во',
+  'на',
+  'у',
+  'для',
+  'от',
+  'из',
+  'через',
+  'по',
+  'к',
+  'ко',
+  'кому',
+  'кого',
+  'за',
+  'с',
+  'со',
+])
+
+const MERCHANT_REJECT_RE =
+  /(?<![\p{L}\p{N}])(?:баланс|остаток|доступн[а-я]*|карт[аеы]|счет|счёт|операци[а-я]*|транзакци[а-я]*|уведомлен[а-я]*|sms|push|otp|комисси[а-я]*|сумма|kgs|kgz|сом(?:ов|а)?)(?![\p{L}\p{N}])/iu
+
+interface MoneyMatch {
+  value: number
+  sign: '+' | '-' | ''
+  index: number
+  end: number
+}
+
+interface BalanceMatch {
+  value: number | null
+  index: number
+  end: number
+}
+
+function parseAmountString(input: string): number {
+  const cleaned = input.replace(/[\s\u00A0\u202F']/g, '')
+  if (!cleaned) {
+    return Number.NaN
+  }
+
+  const lastSeparator = Math.max(cleaned.lastIndexOf(','), cleaned.lastIndexOf('.'))
+  if (lastSeparator < 0) {
+    return Number(cleaned)
+  }
+
+  const fraction = cleaned.slice(lastSeparator + 1)
+  if (/^\d{1,2}$/.test(fraction)) {
+    const integerPart = cleaned.slice(0, lastSeparator).replace(/[.,]/g, '')
+    return Number(`${integerPart}.${fraction}`)
+  }
+
+  return Number(cleaned.replace(/[.,]/g, ''))
+}
+
+function parseMoneyValue(raw: string): number | null {
+  const normalized = raw.replace(/[−–—]/g, '-').trim()
+  const sign = normalized.startsWith('-') ? -1 : 1
+  const unsigned = normalized.replace(/^[+-]/, '')
+  const value = parseAmountString(unsigned)
+  if (!Number.isFinite(value)) {
+    return null
+  }
+  return Math.round(value * sign * 100) / 100
+}
+
+function collectMoneyMatches(text: string): MoneyMatch[] {
+  const results: MoneyMatch[] = []
+
+  for (const pattern of [MONEY_SUFFIX_RE, MONEY_PREFIX_RE]) {
+    pattern.lastIndex = 0
+    for (const match of text.matchAll(pattern)) {
+      const raw = match[1]
+      if (!raw) {
+        continue
+      }
+
+      const value = parseMoneyValue(raw)
+      if (value === null || value === 0) {
+        continue
+      }
+
+      const offset = match[0].indexOf(raw)
+      const index = match.index + (offset >= 0 ? offset : 0)
+      const end = index + raw.length
+      if (results.some((item) => item.index === index && item.end === end)) {
+        continue
+      }
+
+      const sign: MoneyMatch['sign'] = raw.startsWith('+')
+        ? '+'
+        : raw.startsWith('-') || raw.startsWith('−')
+          ? '-'
+          : ''
+
+      results.push({ value: Math.abs(value), sign, index, end })
+    }
+  }
+
+  return results.sort((a, b) => a.index - b.index)
+}
+
+function extractBalance(text: string): BalanceMatch | null {
+  const match = BALANCE_RE.exec(text)
+  if (!match) {
+    return null
+  }
+
+  const raw = match[1]
+  if (!raw) {
+    return null
+  }
+
+  const value = parseMoneyValue(raw)
+  const offset = match[0].lastIndexOf(raw)
+  const amountIndex = match.index + (offset >= 0 ? offset : 0)
+
+  return {
+    value: value === null ? null : Math.round(value * 100) / 100,
+    index: match.index,
+    end: amountIndex + raw.length,
+  }
+}
+
+function buildMoneyMatch(match: RegExpExecArray): MoneyMatch | null {
+  const raw = match[1]
+  if (!raw) {
+    return null
+  }
+
+  const value = parseMoneyValue(raw)
+  if (value === null || value === 0) {
+    return null
+  }
+
+  const offset = match[0].indexOf(raw)
+  const index = match.index + (offset >= 0 ? offset : 0)
+  const sign: MoneyMatch['sign'] = raw.startsWith('+')
+    ? '+'
+    : raw.startsWith('-') || raw.startsWith('−')
+      ? '-'
+      : ''
+
+  return {
+    value: Math.abs(value),
+    sign,
+    index,
+    end: index + raw.length,
+  }
+}
+
+function pickTransactionAmount(text: string, balance: BalanceMatch | null): MoneyMatch | null {
+  const matches = collectMoneyMatches(text).filter((match) => {
+    if (!balance) {
+      return true
+    }
+    return match.end <= balance.index || match.index >= balance.end
+  })
+
+  let best: MoneyMatch | null = null
+  let bestScore = Number.NEGATIVE_INFINITY
+
+  for (const match of matches) {
+    const prefix = text.slice(Math.max(0, match.index - 56), match.index).toLowerCase()
+    const suffix = text.slice(match.end, Math.min(text.length, match.end + 24)).toLowerCase()
+    let score = 0
+
+    if (ACTION_CONTEXT_RE.test(prefix)) {
+      score += 3
+    }
+    if (ACTION_CONTEXT_RE.test(suffix)) {
+      score += 1
+    }
+    if (FEE_CONTEXT_RE.test(prefix)) {
+      score -= 5
+    }
+    if (match.sign) {
+      score += 1
+    }
+
+    if (score > bestScore) {
+      best = match
+      bestScore = score
+    }
+  }
+
+  if (best) {
+    return best
+  }
+
+  for (const pattern of [LABELED_AMOUNT_RE, ACTION_AMOUNT_RE]) {
+    const match = pattern.exec(text)
+    if (!match) {
+      continue
+    }
+
+    const result = buildMoneyMatch(match)
+    if (result) {
+      return result
+    }
+  }
+
+  return null
+}
+
+function detectTransactionType(text: string, sign: MoneyMatch['sign']): BankTransactionType {
+  const normalized = text.toLowerCase().replace(/ё/g, 'е')
+  const hasIncomePhrase = INCOME_PHRASE_PATTERNS.some((pattern) => pattern.test(normalized))
+  if (hasIncomePhrase) {
+    return 'income'
+  }
+
+  const hasIncome = INCOME_MARKERS.some((marker) => normalized.includes(marker))
+  const hasExpense = EXPENSE_MARKERS.some((marker) => normalized.includes(marker))
+
+  if (hasIncome && !hasExpense) {
+    return 'income'
+  }
+  if (hasExpense && !hasIncome) {
+    return 'expense'
+  }
+  if (sign === '+') {
+    return 'income'
+  }
+  if (sign === '-') {
+    return 'expense'
+  }
+  if (hasIncome) {
+    return 'income'
+  }
+  return 'expense'
+}
+
+function isTechOnly(value: string): boolean {
+  const words = value
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+
+  if (words.length === 0) {
+    return true
+  }
+
+  return words.every((word) => MERCHANT_TECH_WORDS.has(word) || /^\d+$/.test(word))
+}
+
+function cleanMerchantCandidate(
+  raw: string,
+  options: { stripAction?: boolean } = {},
+): string | null {
+  let text = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  // Всё, что идёт после баланса/остатка, уже не относится к мерчанту.
+  // Границы слов — Unicode-классы: ASCII `\b` не работает перед кириллицей.
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:баланс|остаток|доступно|доступный\s+остаток)(?![\p{L}\p{N}])[\s\S]*$/iu,
+    '',
+  )
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:назначение|описание|комментарий|мерчант|получатель|отправитель|кому|от\s+кого)(?![\p{L}\p{N}])\s*[:\-—–][\s\S]*$/iu,
+    '',
+  )
+
+  text = text.replace(MONEY_SUFFIX_RE, ' ')
+  text = text.replace(MONEY_PREFIX_RE, ' ')
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:kgs|kgz|сом(?:ов|а)?)(?![\p{L}\p{N}])/giu,
+    ' ',
+  )
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:карта|карты|карте|счет|счёт|счета|счёта)(?![\p{L}\p{N}])\s*[*•xX№\d -]{0,24}/giu,
+    ' ',
+  )
+  text = text.replace(/\b\d{4,}\b/g, ' ')
+  text = text.replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, ' ')
+  text = text.replace(/\+?\d[\d\s()\-]{7,}\d/g, ' ')
+  text = text.replace(
+    /(?:mbank|bakai(?:\s*bank)?|optima(?:\s*bank)?|sim\s*bank|simba|м\s*-?\s*банк|бакай(?:\s*банк)?|оптима(?:\s*банк)?|сим\s*банк|симба)/giu,
+    ' ',
+  )
+
+  const stripLeadingNoise = (value: string): string => {
+    let next = value
+    for (let pass = 0; pass < 3; pass += 1) {
+      const before = next
+      next = next.replace(/^[\s:;,.!?—–\-–—«»"']+/u, '')
+      next = next.replace(/^(?:в|во|на|у|для|от|из|через|по|к|ко)\s+/iu, '')
+      next = next.replace(
+        /^(?:магазин(?:е|а|у)?|мерчант|торговая\s+точка|торговой\s+точке|место\s+покупки|получател[ья]|получателю|отправител[ья]|отправителю|пользовател[ья]|пользователю|контрагент|фио)\s*[:—–\-]?\s*/iu,
+        '',
+      )
+      if (next === before) {
+        break
+      }
+    }
+    return next
+  }
+
+  text = stripLeadingNoise(text)
+
+  if (options.stripAction !== false) {
+    text = text.replace(
+      /^(?:оплата|оплачено|оплатили|покупка|купили|платеж|платёж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили)(?![\p{L}\p{N}])[\s:.,-]*/iu,
+      '',
+    )
+    text = text.replace(
+      /\s+(?:оплата|оплачено|покупка|списание|перевод|платеж|платёж|зачисление|пополнение)\s*$/iu,
+      '',
+    )
+    text = stripLeadingNoise(text)
+  }
+
+  text = text.replace(/^[\s:;,.!?—–\-–—«»"']+/u, '')
+  text = text.replace(/[\s:;,.!?—–\-–—«»"']+$/u, '')
+  text = text.replace(/\s+/g, ' ').trim()
+
+  if (text.length < 2 || !/\p{L}{2}/u.test(text)) {
+    return null
+  }
+  if (MERCHANT_REJECT_RE.test(text)) {
+    return null
+  }
+  if (isTechOnly(text)) {
+    return null
+  }
+
+  return text.length > MAX_MERCHANT_LENGTH
+    ? text.slice(0, MAX_MERCHANT_LENGTH).trim()
+    : text
+}
+
+function extractMerchantFromContext(
+  text: string,
+  amount: MoneyMatch,
+  balance: BalanceMatch | null,
+): string[] {
+  const prefixStart = Math.max(0, amount.index - 160)
+  let prefix = text.slice(prefixStart, amount.index)
+  if (balance && balance.end <= amount.index && balance.end > prefixStart) {
+    prefix = text.slice(balance.end, amount.index)
+  }
+
+  const suffixEnd = Math.min(text.length, amount.end + 160)
+  let suffix = text.slice(amount.end, suffixEnd)
+  if (balance && balance.index >= amount.end && balance.index < suffixEnd) {
+    suffix = text.slice(amount.end, balance.index)
+  }
+
+  return [prefix, suffix]
+}
+
+function extractMerchantName(
+  text: string,
+  amount: MoneyMatch,
+  balance: BalanceMatch | null,
+  bank: BankId | null,
+): string | null {
+  const bankPatterns = bank ? BANK_MERCHANT_PATTERNS[bank] : []
+
+  for (const pattern of [...bankPatterns, ...MERCHANT_LABEL_PATTERNS]) {
+    const match = pattern.exec(text)
+    if (!match?.[1]) {
+      continue
+    }
+
+    const cleaned = cleanMerchantCandidate(match[1], { stripAction: false })
+    if (cleaned) {
+      return cleaned
+    }
+  }
+
+  for (const pattern of MERCHANT_ACTION_PATTERNS) {
+    const match = pattern.exec(text)
+    if (!match?.[1]) {
+      continue
+    }
+
+    const cleaned = cleanMerchantCandidate(match[1], { stripAction: true })
+    if (cleaned) {
+      return cleaned
+    }
+  }
+
+  for (const candidate of extractMerchantFromContext(text, amount, balance)) {
+    const cleaned = cleanMerchantCandidate(candidate, { stripAction: true })
+    if (cleaned) {
+      return cleaned
+    }
+  }
+
+  return null
+}
+
+/**
+ * Разбирает текст уведомления банка.
+ * Возвращает null, если не удалось найти сумму операции.
+ */
+export function parseBankNotification(
+  rawText: string,
+  bank: BankId | null = null,
+): ParsedBankNotification | null {
+  const text = rawText.replace(/\r\n?/g, '\n').trim()
+  if (!text) {
+    return null
+  }
+
+  const detectedBank = bank ?? detectBank(text)
+  const balance = extractBalance(text)
+  const amount = pickTransactionAmount(text, balance)
+  if (!amount) {
+    return null
+  }
+
+  return {
+    bank: detectedBank,
+    type: detectTransactionType(text, amount.sign),
+    amount: Math.abs(amount.value),
+    merchantName: extractMerchantName(text, amount, balance, detectedBank),
+    balance: balance?.value ?? null,
+  }
+}

@@ -14,7 +14,15 @@ const PROFILE_KEY = 'finance.demo.profile'
 
 export const DEMO_USER_ID = 'demo-user'
 
-const DEMO_BANK_IDS: readonly DbBankId[] = ['mbank', 'bakai', 'optima', 'demir', 'kicb', 'other']
+const DEMO_BANK_IDS: readonly DbBankId[] = [
+  'mbank',
+  'bakai',
+  'optima',
+  'demir',
+  'kicb',
+  'simbank',
+  'other',
+]
 
 function isDemoBankId(value: unknown): value is DbBankId {
   return typeof value === 'string' && (DEMO_BANK_IDS as readonly string[]).includes(value)

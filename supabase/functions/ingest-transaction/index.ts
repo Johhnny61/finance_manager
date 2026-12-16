@@ -1,6 +1,11 @@
 // deno-lint-ignore-file no-import-prefix
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import {
+  detectBank,
+  parseBankNotification,
+  type BankId,
+} from '../_shared/bankNotification.ts'
 import { sendPushNotification } from '../_shared/notifications.ts'
 
 const corsHeaders = {
@@ -31,14 +36,22 @@ interface TransactionPayload {
   source: string
   merchant_name: string | null
   raw_text: string | null
+  bank?: BankId | null
+  balance?: number | null
   ai_suggested_category: boolean
   occurred_at: string
+}
+
+interface ParsedBankMeta {
+  bank: BankId | null
+  balance: number | null
 }
 
 interface BuiltTransaction {
   payload: TransactionPayload
   explicitCategoryName: string | undefined
   keywordCategory: string | null
+  bankMeta?: ParsedBankMeta
 }
 
 interface CategoryRule {
@@ -729,27 +742,60 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
     }
   }
 
-  // --- Пуш банка: разбираем raw_text существующим парсером уведомлений ---
+  // --- Пуш банка: app/title/body (новый формат) или raw_text (обратная совместимость) ---
   if (source === 'bank_push') {
-    if (!rawTextFull) {
-      throw new HttpError(400, 'Поле raw_text обязательно для bank_push')
+    const app = optionalString(body.app, 'app') ?? optionalString(body.bank, 'bank')
+    const title = optionalString(body.title, 'title')
+    const bodyText = optionalString(body.body, 'body')
+    const combinedText = [title, bodyText].filter(Boolean).join('\n')
+    const pushText = rawTextFull ?? (combinedText || null)
+    if (!pushText) {
+      throw new HttpError(400, 'Передайте raw_text или title/body для bank_push')
     }
-    const parsed = parseNotification(rawTextFull)
-    const comment = limitText(optionalString(body.comment, 'comment') ?? rawTextFull, 2000)
+
+    const bank = detectBank(app) ?? detectBank(pushText)
+    const bankParsed = parseBankNotification(pushText, bank)
+    let type: TransactionType
+    let amount: number
+    let fallbackKeywordCategory: string | null = null
+    if (bankParsed) {
+      type = bankParsed.type
+      amount = assertAmount(bankParsed.amount)
+    } else {
+      const legacyParsed = parseNotification(pushText)
+      type = legacyParsed.type
+      amount = legacyParsed.amount
+      fallbackKeywordCategory = legacyParsed.keywordCategory
+    }
+    const resolvedMerchant = merchantName ?? bankParsed?.merchantName ?? null
+    const comment = limitText(optionalString(body.comment, 'comment') ?? pushText, 2000)
+    const keywordCategory =
+      detectCategoryByKeywords(
+        `${resolvedMerchant ?? ''} ${comment}`.toLowerCase(),
+        type,
+      ) ?? fallbackKeywordCategory
+    const parsedBank = bankParsed?.bank ?? bank
+    const parsedBalance = bankParsed?.balance ?? null
 
     return {
       explicitCategoryName,
-      keywordCategory: parsed.keywordCategory,
+      keywordCategory,
+      bankMeta: {
+        bank: parsedBank,
+        balance: parsedBalance,
+      },
       payload: {
-        type: parsed.type,
-        amount: parsed.amount,
+        type,
+        amount,
         currency: normalizeCurrency(body.currency),
         category_id: null,
         category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
         comment,
         source: 'bank_push',
-        merchant_name: merchantName,
-        raw_text: storedRawText,
+        merchant_name: resolvedMerchant,
+        raw_text: limitText(pushText, MAX_RAW_TEXT_LENGTH),
+        bank: parsedBank,
+        balance: parsedBalance,
         ai_suggested_category: false,
         occurred_at: occurredAt,
       },
@@ -1105,6 +1151,8 @@ async function claimTransactionViaRpc(
     p_raw_text: payload.raw_text,
     p_ai_suggested_category: payload.ai_suggested_category,
     p_is_reviewed: isReviewed,
+    p_bank: payload.bank ?? null,
+    p_balance: payload.balance ?? null,
   })
 
   if (error) {
@@ -1157,6 +1205,16 @@ async function claimTransactionFallback(
     }
     if (!trimOrEmpty(existing.merchant_name) && payload.merchant_name) {
       updates.merchant_name = payload.merchant_name
+    }
+    if (!trimOrEmpty(existing.bank) && payload.bank) {
+      updates.bank = payload.bank
+    }
+    if (
+      (existing.balance === null || existing.balance === undefined) &&
+      payload.balance !== null &&
+      payload.balance !== undefined
+    ) {
+      updates.balance = payload.balance
     }
 
     if (
@@ -1469,7 +1527,7 @@ Deno.serve(async (req) => {
     const body = await readJson(req)
     const admin = getAdminClient()
     const userId = await resolveUserId(admin, req, body)
-    const { payload, explicitCategoryName, keywordCategory } = buildTransaction(body)
+    const { payload, explicitCategoryName, keywordCategory, bankMeta } = buildTransaction(body)
 
     const userCategories = await loadUserCategories(admin, userId, payload.type)
     const allUserCategories = await loadUserCategories(admin, userId, null)
@@ -1644,6 +1702,13 @@ Deno.serve(async (req) => {
         currency: payload.currency,
         category_id: payload.category_id,
         category_name: payload.category_name,
+        ...(bankMeta
+          ? {
+              bank: bankMeta.bank,
+              balance: bankMeta.balance,
+              merchant_name: payload.merchant_name,
+            }
+          : {}),
       }
     }
 

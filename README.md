@@ -61,6 +61,14 @@ curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
 { "raw_text": "Оплата 450 сом, кафе", "source": "notification" }
 ```
 
+Банковский push (`source: "bank_push"`): можно передать `raw_text` (прежний формат) либо поля push-уведомления `app`, `title`, `body`. Если `raw_text` не передан, он собирается из `title` и `body` через перенос строки. Банк определяется по `app` (`MBANK`, `Bakai Bank`, `Optima Bank`, `Simba`, `simbank`), а если `app` не указан — по сигнатурам в тексте.
+
+```json
+{ "source": "bank_push", "app": "MBANK", "title": "MBANK", "body": "Оплата 450.00 KGS в GLOBUS. Баланс: 12 345.67 KGS" }
+```
+
+Regex-парсер извлекает сумму, тип (`income` / `expense`), мерчанта или ФИО отправителя/получателя и баланс. В ответе `parsed` содержит `bank`, `balance` и `merchant_name`; эти поля также сохраняются в `transactions.bank`, `transactions.balance` и `transactions.merchant_name`.
+
 ## Быстрый ввод текстом и голосом
 
 Edge Function `parse-transactions` разбирает свободную фразу на несколько операций через Gemini 2.5 Flash. Для неё нужен секрет `GEMINI_API_KEY`:

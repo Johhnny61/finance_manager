@@ -45,10 +45,12 @@ export interface DbTransaction {
   source?: string
   merchant_name?: string | null
   raw_text?: string | null
+  bank?: DbBankId | null
+  balance?: number | null
   ai_suggested_category?: boolean
 }
 
-export type DbBankId = 'mbank' | 'bakai' | 'optima' | 'demir' | 'kicb' | 'other'
+export type DbBankId = 'mbank' | 'bakai' | 'optima' | 'demir' | 'kicb' | 'simbank' | 'other'
 
 export interface DbEnabledFeatures {
   bank_push: boolean

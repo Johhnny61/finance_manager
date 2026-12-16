@@ -39,6 +39,28 @@ export interface FinanceAdapter {
   signOut(): Promise<void>
 }
 
+const DB_BANK_IDS: readonly DbBankId[] = [
+  'mbank',
+  'bakai',
+  'optima',
+  'demir',
+  'kicb',
+  'simbank',
+  'other',
+]
+
+function isDbBankId(value: unknown): value is DbBankId {
+  return typeof value === 'string' && (DB_BANK_IDS as readonly string[]).includes(value)
+}
+
+function mapNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
 function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
   const amountRaw = row.amount
   const amount = typeof amountRaw === 'number' ? amountRaw : Number(amountRaw)
@@ -64,6 +86,8 @@ function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
         ? row.merchant_name
         : null,
     raw_text: typeof row.raw_text === 'string' ? row.raw_text : null,
+    bank: isDbBankId(row.bank) ? row.bank : null,
+    balance: mapNullableNumber(row.balance),
     ai_suggested_category: row.ai_suggested_category === true,
   }
 }
@@ -83,12 +107,6 @@ function mapCategoryRow(row: Record<string, unknown>): DbCategory {
     user_id: userId === null || userId === undefined ? null : String(userId),
     created_at: String(row.created_at),
   }
-}
-
-const DB_BANK_IDS: readonly DbBankId[] = ['mbank', 'bakai', 'optima', 'demir', 'kicb', 'other']
-
-function isDbBankId(value: unknown): value is DbBankId {
-  return typeof value === 'string' && (DB_BANK_IDS as readonly string[]).includes(value)
 }
 
 function mapEnabledFeatures(value: unknown): DbEnabledFeatures {
@@ -227,6 +245,8 @@ const demoAdapter: FinanceAdapter = {
       source: 'manual',
       merchant_name: null,
       raw_text: null,
+      bank: null,
+      balance: null,
       ai_suggested_category: false,
     }
     setDemoTransactions([row, ...getDemoTransactions()])
