@@ -1,730 +1,588 @@
-// deno-lint-ignore-file no-import-prefix
+import {
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Copy,
+  KeyRound,
+  Loader2,
+  Mail,
+  RefreshCw,
+  Smartphone,
+  TriangleAlert,
+} from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { notifyFinanceChanges } from '@/shared/api/financeEvents'
+import { getSupabaseClient } from '@/shared/api/supabaseClient'
+import { detectDeviceInfo } from '@/shared/lib/device'
+import { usePresence } from '@/shared/lib/usePresence'
+import type { DbProfile } from '@/shared/model/database'
+import { BottomSheet } from '@/shared/ui/BottomSheet'
+import { Button } from '@/shared/ui/Button'
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-ingest-token',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+interface MbankOnboardingSheetProps {
+  open: boolean
+  onClose: () => void
+  onGoToBalance: () => void
+  onProfileChange?: (profile: DbProfile) => void
 }
 
-const MAX_BODY_BYTES = 64 * 1024
-const AUTO_CATEGORY_LABEL = '✨ Авто (по правилам)'
+const SUPPORTED_BANKS = ['MBANK', 'Bakai Bank', 'OptimaBank'] as const
 
-type TransactionType = 'income' | 'expense'
+export function MbankOnboardingSheet({ open, ...props }: MbankOnboardingSheetProps) {
+  const present = usePresence(open)
 
-interface TransactionPayload {
-  type: TransactionType
-  amount: number
-  currency: string
-  category_id: string | null
-  category_name: string
-  comment: string
-  source: string
-  occurred_at: string
+  if (!present) {
+    return null
+  }
+
+  return <MbankOnboardingContent open={open} {...props} />
 }
 
-interface CategoryRule {
-  category: string
-  keywords: string[]
-}
+function MbankOnboardingContent({
+  open,
+  onClose,
+  onGoToBalance,
+  onProfileChange,
+}: MbankOnboardingSheetProps) {
+  const device = useMemo(() => detectDeviceInfo(), [])
+  const isAndroid = useMemo(() => /Android/i.test(navigator.userAgent), [])
+  const isLegacyIos = device.isIos && device.iosVersion !== null && device.iosVersion < 27
 
-interface UserCategory {
-  id: string
-  name: string
-  type: TransactionType
-}
-
-// Число перед «сом» / KGS. Пробелы — разделители тысяч, запятая/точка — копейки.
-const RAW_AMOUNT_RE =
-  /(\d+(?:[ \u00A0\u202F]\d{3}){0,4}(?:[.,]\d{1,2})?|\d{1,3}(?:[.,]\d{3}){1,4}(?:[.,]\d{1,2})?)\s*(?:kgs|сом(?:ов|а)?)(?![а-яёa-z])/i
-
-const BALANCE_CONTEXT_RE = /(?:баланс|остаток|доступно)(?![а-яёa-z])[^.!?\n]{0,24}:?\s*$/i
-
-const INCOME_MARKERS = ['пополнени', 'зачислени', 'поступлени', 'перевод от']
-
-const INCOME_CATEGORY_RULES: CategoryRule[] = [
-  { category: 'Зарплата', keywords: ['зарплата', 'заработная плата', 'аванс'] },
-  { category: 'Фриланс', keywords: ['фриланс', 'гонорар', 'оплата за проект'] },
-  { category: 'Кэшбэк', keywords: ['кэшбэк', 'кешбэк', 'cashback'] },
-]
-
-const EXPENSE_CATEGORY_RULES: CategoryRule[] = [
-  {
-    category: 'Продукты',
-    keywords: ['еда', 'продукты', 'globus', 'глобус', 'нартух', 'магазин', 'супермаркет', 'food'],
-  },
-  {
-    category: 'Кафе',
-    keywords: ['кафе', 'ресторан', 'кофейн', 'кофе', 'coffee', 'фастфуд', 'чайхана', 'столовая'],
-  },
-  {
-    category: 'Такси',
-    keywords: ['такси', 'taxi', 'yandex', 'яндекс', 'bolt', 'indrive', 'in drive'],
-  },
-  {
-    category: 'Транспорт',
-    keywords: ['транспорт', 'автобус', 'маршрутка', 'метро', 'бензин', 'заправка', 'проезд'],
-  },
-  {
-    category: 'Здоровье',
-    keywords: ['аптека', 'аптек', 'клиника', 'больница', 'медицин', 'стоматолог'],
-  },
-  { category: 'Жильё', keywords: ['аренда', 'квартира', 'коммунал', 'жильё', 'жилье'] },
-  {
-    category: 'Связь',
-    keywords: ['связь', 'интернет', 'мобильн', 'билайн', 'beeline', 'мегаком', 'megacom'],
-  },
-  { category: 'Развлечения', keywords: ['кино', 'развлечен', 'концерт', 'игр'] },
-]
-
-class HttpError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-
-let adminClient: SupabaseClient | null = null
-
-function getRequiredEnv(name: string): string {
-  const value = Deno.env.get(name)?.trim()
-  if (!value) {
-    throw new HttpError(500, `Не настроена переменная окружения ${name}`)
-  }
-  return value
-}
-
-function getAdminClient(): SupabaseClient {
-  if (adminClient) {
-    return adminClient
-  }
-
-  adminClient = createClient(getRequiredEnv('SUPABASE_URL'), getRequiredEnv('SUPABASE_SERVICE_ROLE_KEY'), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  })
-
-  return adminClient
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' },
-  })
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-async function readJson(req: Request): Promise<Record<string, unknown>> {
-  const contentLength = Number(req.headers.get('content-length') ?? '0')
-  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-    throw new HttpError(413, 'Тело запроса слишком большое')
-  }
-
-  const text = await req.text()
-  if (text.length > MAX_BODY_BYTES) {
-    throw new HttpError(413, 'Тело запроса слишком большое')
-  }
-  if (text.trim().length === 0) {
-    throw new HttpError(400, 'Пустое тело запроса')
-  }
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    throw new HttpError(400, 'Некорректный JSON')
-  }
-
-  if (!isRecord(parsed)) {
-    throw new HttpError(400, 'Тело запроса должно быть JSON-объектом')
-  }
-
-  return parsed
-}
-
-function collectTokens(req: Request, body: Record<string, unknown> = {}): string[] {
-  const tokens = new Set<string>()
-
-  const headerToken = req.headers.get('x-ingest-token')?.trim()
-  if (headerToken) {
-    tokens.add(headerToken)
-  }
-
-  const authorization = req.headers.get('authorization')?.trim()
-  const bearerMatch = authorization?.match(/^Bearer\s+(\S+)$/i)
-  if (bearerMatch?.[1]) {
-    tokens.add(bearerMatch[1])
-  }
-
-  if (typeof body.ingest_token === 'string' && body.ingest_token.trim()) {
-    tokens.add(body.ingest_token.trim())
-  }
-
-  const url = new URL(req.url)
-  const queryToken = url.searchParams.get('ingest_token')?.trim() ?? url.searchParams.get('token')?.trim()
-  if (queryToken) {
-    tokens.add(queryToken)
-  }
-
-  return [...tokens].filter((token) => token.length > 0 && token.length <= 512)
-}
-
-async function resolveUserId(
-  admin: SupabaseClient,
-  req: Request,
-  body: Record<string, unknown> = {},
-): Promise<string> {
-  const tokens = collectTokens(req, body)
-  if (tokens.length === 0) {
-    throw new HttpError(401, 'Передайте ingest_token в заголовке или теле запроса')
-  }
-
-  for (const token of tokens) {
-    const { data, error } = await admin.from('profiles').select('id').eq('ingest_token', token).maybeSingle()
-
-    if (error) {
-      throw new HttpError(500, `Не удалось проверить ingest_token: ${error.message}`)
-    }
-    if (data?.id) {
-      return String(data.id)
-    }
-  }
-
-  for (const token of tokens) {
-    if (token.split('.').length !== 3) {
-      continue
-    }
-
-    const { data, error } = await admin.auth.getUser(token)
-    if (!error && data.user) {
-      return data.user.id
-    }
-  }
-
-  throw new HttpError(401, 'Неверный ingest_token')
-}
-
-async function loadUserCategories(
-  admin: SupabaseClient,
-  userId: string,
-  filterType: TransactionType | null = null,
-): Promise<UserCategory[]> {
-  const { data: profile } = await admin
-    .from('profiles')
-    .select('hidden_category_ids')
-    .eq('id', userId)
-    .maybeSingle()
-
-  const hiddenIds = new Set<string>(
-    Array.isArray(profile?.hidden_category_ids)
-      ? profile.hidden_category_ids.filter((id: unknown): id is string => typeof id === 'string')
-      : [],
+  const [profile, setProfile] = useState<DbProfile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [synced, setSynced] = useState(false)
+  const [showTokenDetails, setShowTokenDetails] = useState(false)
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false)
+  const [setupMode, setSetupMode] = useState<'push' | 'fallback'>(() =>
+    isLegacyIos ? 'fallback' : 'push',
   )
 
-  let query = admin
-    .from('categories')
-    .select('id, name, type, user_id')
-    .or(`user_id.is.null,user_id.eq.${userId}`)
-    .order('created_at', { ascending: true })
+  useEffect(() => {
+    let active = true
 
-  if (filterType) {
-    query = query.eq('type', filterType)
-  }
-
-  const { data, error } = await query
-  if (error) {
-    throw new HttpError(500, `Не удалось загрузить категории: ${error.message}`)
-  }
-
-  const rows = (data ?? []) as Array<Record<string, unknown>>
-  return rows
-    .filter((row) => {
-      const id = String(row.id ?? '')
-      const isSystem = row.user_id === null
-      return !(isSystem && hiddenIds.has(id))
-    })
-    .map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      type: (row.type === 'income' ? 'income' : 'expense') as TransactionType,
-    }))
-}
-
-function optionalString(value: unknown, field: string): string | undefined {
-  if (value === undefined || value === null) {
-    return undefined
-  }
-  if (typeof value !== 'string') {
-    throw new HttpError(400, `Поле ${field} должно быть строкой`)
-  }
-
-  const trimmed = value.trim()
-  return trimmed.length > 0 ? trimmed : undefined
-}
-
-function limitText(value: string, maxLength: number): string {
-  return value.length > maxLength ? value.slice(0, maxLength) : value
-}
-
-function parseAmountString(input: string): number {
-  const cleaned = input.replace(/[\s\u00A0\u202F]/g, '')
-  if (!cleaned) {
-    return Number.NaN
-  }
-
-  const lastSeparator = Math.max(cleaned.lastIndexOf(','), cleaned.lastIndexOf('.'))
-  if (lastSeparator < 0) {
-    return Number(cleaned)
-  }
-
-  const fraction = cleaned.slice(lastSeparator + 1)
-  if (/^\d{1,2}$/.test(fraction)) {
-    const integerPart = cleaned.slice(0, lastSeparator).replace(/[.,]/g, '')
-    return Number(`${integerPart}.${fraction}`)
-  }
-
-  return Number(cleaned.replace(/[.,]/g, ''))
-}
-
-function assertAmount(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new HttpError(422, 'Не удалось определить положительную сумму')
-  }
-
-  const rounded = Math.round(value * 100) / 100
-  if (rounded > 999_999_999_999.99) {
-    throw new HttpError(422, 'Сумма слишком большая')
-  }
-  return rounded
-}
-
-function normalizeAmount(value: unknown): number {
-  if (typeof value === 'number') {
-    return assertAmount(value)
-  }
-
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!trimmed) {
-      throw new HttpError(400, 'Не указана сумма')
-    }
-    if (trimmed.startsWith('-')) {
-      throw new HttpError(400, 'Сумма должна быть больше нуля')
-    }
-
-    const withoutCurrency = trimmed.replace(/(?:kgs|сом(?:ов|а)?)(?![а-яёa-z]).*$/i, '').trim()
-    return assertAmount(parseAmountString(withoutCurrency))
-  }
-
-  throw new HttpError(400, 'Поле amount обязательно')
-}
-
-function normalizeCurrency(value: unknown): string {
-  if (value === undefined || value === null) {
-    return 'KGS'
-  }
-  if (typeof value !== 'string') {
-    throw new HttpError(400, 'Поле currency должно быть строкой')
-  }
-
-  const trimmed = value.trim()
-  if (!trimmed) {
-    return 'KGS'
-  }
-  if (/^(сом|сомов|сома)$/i.test(trimmed)) {
-    return 'KGS'
-  }
-  if (trimmed.length > 8) {
-    throw new HttpError(400, 'Слишком длинное значение currency')
-  }
-  return trimmed.toUpperCase()
-}
-
-function normalizeType(value: string | undefined): TransactionType | null {
-  if (!value) {
-    return null
-  }
-
-  const normalized = value.toLowerCase()
-  if (normalized === 'income' || normalized === 'доход') {
-    return 'income'
-  }
-  if (normalized === 'expense' || normalized === 'расход') {
-    return 'expense'
-  }
-  return null
-}
-
-function parseOccurredAt(value: unknown): string {
-  if (value === undefined || value === null || value === '') {
-    return new Date().toISOString()
-  }
-
-  let date: Date
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) {
-      throw new HttpError(400, 'Некорректная дата occurred_at')
-    }
-    const milliseconds = Math.abs(value) < 1e12 ? value * 1000 : value
-    date = new Date(milliseconds)
-  } else if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!trimmed) {
-      return new Date().toISOString()
-    }
-
-    if (/^\d{10,13}$/.test(trimmed)) {
-      const numeric = Number(trimmed)
-      const milliseconds = trimmed.length <= 10 ? numeric * 1000 : numeric
-      date = new Date(milliseconds)
-    } else {
-      date = new Date(trimmed)
-    }
-  } else {
-    throw new HttpError(400, 'Поле occurred_at должно быть строкой или числом')
-  }
-
-  if (Number.isNaN(date.getTime())) {
-    throw new HttpError(400, 'Некорректная дата occurred_at')
-  }
-  return date.toISOString()
-}
-
-function detectCategory(text: string, type: TransactionType): string {
-  const rules = type === 'income' ? INCOME_CATEGORY_RULES : EXPENSE_CATEGORY_RULES
-  const match = rules.find((rule) => rule.keywords.some((keyword) => text.includes(keyword)))
-  return match?.category ?? 'Прочее'
-}
-
-// --- «Умная память»: правила пользователя из public.category_rules ---
-
-const TECH_PREFIX_RE = new RegExp(
-  '^(?:' +
-    '(?:перевод|перечисление|платеж|платёж|оплата|покупка|списание|зачисление|поступление|пополнение|снятие|операция|транзакция|чек)' +
-    '(?:\\s+(?:по|через|с|со|на|за|в|во|от|из|для)(?![\\p{L}]))?' +
-    '(?:\\s+(?:qr|куар)(?:\\s+код[а-я]*)?)?' +
-    '(?:\\s+(?:карты|карте|счета|счёта))?' +
-    '\\s*)+',
-)
-const QR_PREFIX_RE =
-  /^(?:(?:qr|куар)(?:\s+код[а-я]*)?|(?:по|через)\s+(?:qr|куар)(?:\s+код[а-я]*)?)\s+/
-const LEADING_PREPOSITION_RE = /^(?:в|во|на|за|из|от|до|по|с|со|для|у|к|ко|о|об)\s+/
-const TRAILING_TECH_RE =
-  /(?:\s+(?:перевод|перечисление|платеж|платёж|оплата|покупка|списание|операция|транзакция|чек))+$/
-const DATE_WORD_RE =
-  /(?<![\p{L}])(?:январ[а-я]*|феврал[а-я]*|март[а-я]*|апрел[а-я]*|ма[йя]|июн[а-я]*|июл[а-я]*|август[а-я]*|сентябр[а-я]*|октябр[а-я]*|ноябр[а-я]*|декабр[а-я]*|сегодня|вчера|позавчера|завтра)(?![\p{L}])/gu
-const CURRENCY_RE =
-  /(?<![\p{L}])(?:сом(?:ов|а)?|kgs|руб(?:лей|ля)?|доллар(?:ов|а)?|usd|eur)(?![\p{L}])/gu
-
-function normalizePattern(raw: string): string {
-  if (!raw) {
-    return ''
-  }
-
-  let text = raw.toLowerCase().replace(/ё/g, 'е')
-  text = text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-  text = text.replace(DATE_WORD_RE, ' ').trim()
-  text = text.replace(CURRENCY_RE, ' ').trim()
-  text = text
-    .replace(/(?<![\p{L}\p{N}])\d+(?:[.,]\d+)?(?:к|k|тыс[а-я]*)?(?![\p{L}\p{N}])/gu, ' ')
-    .trim()
-  text = text.replace(TECH_PREFIX_RE, ' ').trim().replace(TECH_PREFIX_RE, ' ').trim()
-  text = text.replace(QR_PREFIX_RE, ' ').trim()
-  text = text.replace(LEADING_PREPOSITION_RE, ' ').trim()
-  text = text.replace(TRAILING_TECH_RE, ' ').trim()
-
-  return text.replace(/\s+/g, ' ').trim().slice(0, 120).trim()
-}
-
-function patternMatches(rulePattern: string, normalizedComment: string): boolean {
-  if (!rulePattern || !normalizedComment) {
-    return false
-  }
-  if (rulePattern === normalizedComment) {
-    return true
-  }
-  if (rulePattern.length < 3 || normalizedComment.length < 3) {
-    return false
-  }
-  if (` ${normalizedComment} `.includes(` ${rulePattern} `)) {
-    return true
-  }
-  if (` ${rulePattern} `.includes(` ${normalizedComment} `)) {
-    return true
-  }
-
-  const tokens = rulePattern.split(' ').filter((token) => token.length >= 2)
-  return tokens.length >= 2 && tokens.every((token) => normalizedComment.includes(token))
-}
-
-async function findRuleCategory(
-  admin: SupabaseClient,
-  userId: string,
-  type: TransactionType,
-  text: string,
-): Promise<{ id: string; name: string } | null> {
-  const pattern = normalizePattern(text)
-  if (!pattern) {
-    return null
-  }
-
-  const { data, error } = await admin
-    .from('category_rules')
-    .select('pattern, category_id, hits')
-    .eq('user_id', userId)
-    .eq('type', type)
-    .order('hits', { ascending: false })
-    .limit(500)
-
-  if (error) {
-    console.error('category_rules lookup failed', error.message)
-    return null
-  }
-
-  const rows = (data ?? []) as Array<Record<string, unknown>>
-  const match = rows
-    .filter((row) => {
-      const rulePattern = typeof row.pattern === 'string' ? row.pattern : ''
-      return patternMatches(rulePattern, pattern)
-    })
-    .sort((a, b) => {
-      const aPattern = typeof a.pattern === 'string' ? a.pattern.length : 0
-      const bPattern = typeof b.pattern === 'string' ? b.pattern.length : 0
-      return bPattern - aPattern || Number(b.hits ?? 0) - Number(a.hits ?? 0)
-    })[0]
-
-  if (!match || typeof match.category_id !== 'string') {
-    return null
-  }
-
-  const { data: category, error: categoryError } = await admin
-    .from('categories')
-    .select('id, name')
-    .eq('id', match.category_id)
-    .maybeSingle()
-
-  if (categoryError || !category) {
-    return null
-  }
-
-  return { id: String(category.id), name: String(category.name) }
-}
-
-async function learnCategoryRule(
-  admin: SupabaseClient,
-  userId: string,
-  type: TransactionType,
-  comment: string,
-  categoryId: string,
-): Promise<void> {
-  const pattern = normalizePattern(comment)
-  if (!pattern) {
-    return
-  }
-
-  const { error } = await admin.rpc('upsert_category_rule', {
-    p_user_id: userId,
-    p_pattern: pattern,
-    p_type: type,
-    p_category_id: categoryId,
-  })
-
-  if (error) {
-    console.error('upsert_category_rule failed', error.message)
-  }
-}
-
-function findAmountMatch(text: string): RegExpExecArray | null {
-  const globalRe = new RegExp(RAW_AMOUNT_RE.source, 'gi')
-  let balanceMatch: RegExpExecArray | null = null
-
-  for (const match of text.matchAll(globalRe)) {
-    const index = match.index ?? 0
-    const prefix = text.slice(Math.max(0, index - 24), index)
-    if (!BALANCE_CONTEXT_RE.test(prefix)) {
-      return match
-    }
-    balanceMatch ??= match
-  }
-
-  return balanceMatch
-}
-
-function parseNotification(rawText: string): Pick<TransactionPayload, 'type' | 'amount' | 'category_name'> {
-  const text = rawText.trim()
-  if (!text) {
-    throw new HttpError(400, 'raw_text не может быть пустым')
-  }
-
-  const amountMatch = findAmountMatch(text)
-  if (!amountMatch) {
-    throw new HttpError(422, 'Не удалось найти сумму перед «сом» или KGS')
-  }
-
-  const amount = assertAmount(parseAmountString(amountMatch[1]))
-  const lowerText = text.toLowerCase()
-  const type: TransactionType = INCOME_MARKERS.some((marker) => lowerText.includes(marker)) ? 'income' : 'expense'
-
-  return {
-    type,
-    amount,
-    category_name: detectCategory(lowerText, type),
-  }
-}
-
-function buildTransaction(body: Record<string, unknown>): {
-  payload: TransactionPayload
-  explicitCategoryName: string | undefined
-} {
-  const rawText = optionalString(body.raw_text, 'raw_text')
-  const occurredAt = parseOccurredAt(body.occurred_at)
-  const source = limitText(
-    optionalString(body.source, 'source') ?? (rawText ? 'notification' : 'manual'),
-    100,
-  )
-  const requestedCategory = optionalString(body.category_name, 'category_name')
-  const explicitCategoryName =
-    requestedCategory && requestedCategory !== AUTO_CATEGORY_LABEL ? requestedCategory : undefined
-
-  if (rawText) {
-    const parsed = parseNotification(rawText)
-    return {
-      explicitCategoryName,
-      payload: {
-        type: parsed.type,
-        amount: parsed.amount,
-        currency: 'KGS',
-        category_id: null,
-        category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : parsed.category_name,
-        comment: limitText(optionalString(body.comment, 'comment') ?? rawText, 2000),
-        source,
-        occurred_at: occurredAt,
-      },
-    }
-  }
-
-  const type = normalizeType(optionalString(body.type, 'type') ?? optionalString(body.kind, 'kind'))
-  if (!type) {
-    throw new HttpError(400, 'Поле type должно быть income или expense')
-  }
-
-  const comment = limitText(optionalString(body.comment, 'comment') ?? '', 2000)
-  return {
-    explicitCategoryName,
-    payload: {
-      type,
-      amount: normalizeAmount(body.amount),
-      currency: normalizeCurrency(body.currency),
-      category_id: null,
-      category_name: explicitCategoryName
-        ? limitText(explicitCategoryName, 100)
-        : detectCategory(comment.toLowerCase(), type),
-      comment,
-      source,
-      occurred_at: occurredAt,
-    },
-  }
-}
-
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: corsHeaders })
-  }
-
-  // --- GET: получение списка актуальных категорий для Apple Shortcuts ---
-  if (req.method === 'GET') {
-    try {
-      const admin = getAdminClient()
-      const userId = await resolveUserId(admin, req)
-      const url = new URL(req.url)
-      const filterType = normalizeType(url.searchParams.get('type') ?? undefined)
-      const categories = await loadUserCategories(admin, userId, filterType)
-
-      return json({
-        names: [AUTO_CATEGORY_LABEL, ...categories.map((c) => c.name)],
-        categories,
-      })
-    } catch (error) {
-      if (error instanceof HttpError) {
-        return json({ error: error.message }, error.status)
-      }
-      console.error('ingest-transaction GET error', error)
-      return json({ error: 'Внутренняя ошибка сервера' }, 500)
-    }
-  }
-
-  if (req.method !== 'POST') {
-    return json({ error: 'Метод не поддерживается' }, 405)
-  }
-
-  try {
-    const body = await readJson(req)
-    const admin = getAdminClient()
-    const userId = await resolveUserId(admin, req, body)
-    const { payload, explicitCategoryName } = buildTransaction(body)
-
-    if (explicitCategoryName) {
-      // Пользователь явно выбрал категорию в шорткате — ищем её в базе и запоминаем правило
-      const userCategories = await loadUserCategories(admin, userId, payload.type)
-      const targetLower = explicitCategoryName.toLowerCase()
-      const matched =
-        userCategories.find((c) => c.name.trim().toLowerCase() === targetLower) ??
-        (await loadUserCategories(admin, userId, null)).find((c) => c.name.trim().toLowerCase() === targetLower)
-
-      if (matched) {
-        payload.category_id = matched.id
-        payload.category_name = matched.name
-        if (payload.comment) {
-          await learnCategoryRule(admin, userId, payload.type, payload.comment, matched.id)
+    void (async () => {
+      try {
+        const next = await getFinanceAdapter().getProfile()
+        if (!active) {
+          return
+        }
+        setProfile(next)
+        if (next) {
+          onProfileChange?.(next)
+        }
+      } catch (caught) {
+        if (active) {
+          setError(caught instanceof Error ? caught.message : 'Не удалось загрузить код подключения')
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
         }
       }
-    } else {
-      // Режим «✨ Авто (по правилам)» или пустая категория — применяем «Умную память»
-      const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
-      if (learnedCategory) {
-        payload.category_id = learnedCategory.id
-        payload.category_name = learnedCategory.name
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [onProfileChange])
+
+  useEffect(() => {
+    if (!profile?.id || synced) {
+      return
+    }
+
+    const supabase = getSupabaseClient()
+    const channel = supabase
+      .channel(`mbank-onboarding-${profile.id}-${Math.random().toString(36).slice(2)}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'transactions',
+          filter: `user_id=eq.${profile.id}`,
+        },
+        () => {
+          setSynced(true)
+          notifyFinanceChanges()
+        },
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
+  }, [profile?.id, synced])
+
+  useEffect(() => {
+    if (!profile?.id || synced) {
+      return
+    }
+
+    const userId = profile.id
+    const supabase = getSupabaseClient()
+    let active = true
+    let inFlight = false
+
+    const markSynced = () => {
+      setSynced(true)
+      notifyFinanceChanges()
+    }
+
+    const check = async () => {
+      if (!active || inFlight) {
+        return
+      }
+
+      inFlight = true
+
+      try {
+        const { count, error } = await supabase
+          .from('transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId)
+
+        if (!active) {
+          return
+        }
+
+        if (!error) {
+          if ((count ?? 0) > 0) {
+            markSynced()
+          }
+          return
+        }
+
+        const rows = await getFinanceAdapter().listTransactions()
+        if (active && rows.length > 0) {
+          markSynced()
+        }
+      } catch {
+        // игнорируем временные сетевые сбои при поллинге
+      } finally {
+        inFlight = false
       }
     }
 
-    const { data, error } = await admin
-      .from('transactions')
-      .insert({
-        user_id: userId,
-        ...payload,
-        is_reviewed: false,
-      })
-      .select('*')
-      .single()
+    void check()
 
-    if (error) {
-      throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
-    }
+    const timer = window.setInterval(() => void check(), 3000)
 
-    const response: Record<string, unknown> = { transaction: data }
-    if (optionalString(body.raw_text, 'raw_text')) {
-      response.parsed = {
-        type: payload.type,
-        amount: payload.amount,
-        currency: payload.currency,
-        category_id: payload.category_id,
-        category_name: payload.category_name,
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        return
       }
+      notifyFinanceChanges()
+      void check()
     }
 
-    return json(response, 201)
-  } catch (error) {
-    if (error instanceof HttpError) {
-      return json({ error: error.message }, error.status)
+    const handleFocus = () => {
+      notifyFinanceChanges()
+      void check()
     }
 
-    console.error('ingest-transaction error', error)
-    return json({ error: 'Внутренняя ошибка сервера' }, 500)
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('focus', handleFocus)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [profile?.id, synced])
+
+  const copyToken = async (message: string): Promise<boolean> => {
+    const token = profile?.ingest_token
+    if (!token) {
+      return false
+    }
+
+    try {
+      await navigator.clipboard.writeText(token)
+      setCopied(true)
+      setNotice(message)
+      setError('')
+      window.setTimeout(() => setCopied(false), 1800)
+      return true
+    } catch {
+      setError('Не удалось скопировать код. Откройте «Код подключения» ниже и скопируйте вручную.')
+      setShowTokenDetails(true)
+      return false
+    }
   }
-})
+
+  const installShortcut = async () => {
+    const copiedOk = await copyToken(
+      'Код скопирован! В открывшемся окне нажмите «Вставить» и «Добавить».',
+    )
+    if (!copiedOk) {
+      return
+    }
+
+    const url = import.meta.env.VITE_IOS_SHORTCUT_URL?.trim()
+    if (!url) {
+      setError('Ссылка на помощника пока не настроена')
+      return
+    }
+
+    // Внутри Telegram Mini App открываем ссылку во внешнем Safari / приложении «Команды»
+    const tgWebApp = (
+      window as Window & {
+        Telegram?: { WebApp?: { openLink?: (href: string) => void } }
+      }
+    ).Telegram?.WebApp
+
+    if (tgWebApp?.openLink) {
+      tgWebApp.openLink(url)
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+  }
+
+  const regenerate = async () => {
+    setConfirmRegenerate(false)
+    setBusy(true)
+    setError('')
+    setNotice('')
+
+    try {
+      const next = await getFinanceAdapter().regenerateIngestToken()
+      setProfile(next)
+      onProfileChange?.(next)
+      setNotice('Новый код создан. Обновите его в приложении «Команды».')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось обновить код')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <BottomSheet
+        open={open}
+        onClose={onClose}
+        ariaLabelledBy="bank-onboarding-title"
+        title={
+          <div className="pr-10 text-left">
+            <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-zinc-500">
+              Автозапись операций
+            </p>
+            <h2 id="bank-onboarding-title" className="mt-1 text-[23px] font-bold tracking-tight">
+              Подключить банк
+            </h2>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {SUPPORTED_BANKS.map((bank) => (
+                <span
+                  key={bank}
+                  className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300"
+                >
+                  {bank}
+                </span>
+              ))}
+            </div>
+          </div>
+        }
+      >
+          {notice ? (
+            <p className="mb-3 rounded-2xl bg-emerald-500/10 px-4 py-3 text-[12px] leading-relaxed text-emerald-300">
+              {notice}
+            </p>
+          ) : null}
+
+          {error ? (
+            <p
+              role="alert"
+              className="mb-3 rounded-2xl bg-red-500/10 px-4 py-3 text-[12px] leading-relaxed text-red-400"
+            >
+              {error}
+            </p>
+          ) : null}
+
+          {isAndroid ? (
+            <div className="mt-2 rounded-3xl bg-zinc-800/70 p-4 text-center">
+              <p className="text-[14px] font-semibold text-zinc-200">
+                Автозапись для Android скоро появится
+              </p>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-zinc-400">
+                Сейчас автоматический импорт работает на iPhone. Вы уже можете вести учёт вручную —
+                все операции сохранятся в вашем аккаунте.
+              </p>
+              <Button variant="secondary" className="mt-4 w-full" onClick={onClose}>
+                Понятно, буду вносить вручную
+              </Button>
+            </div>
+          ) : (
+            <>
+              {/* Шаг 1: Главная кнопка установки помощника */}
+              <div className="rounded-3xl bg-black/40 p-4">
+                <div className="flex items-center gap-2">
+                  <Smartphone size={17} className="text-emerald-400" />
+                  <p className="text-[14px] font-semibold text-zinc-100">
+                    Шаг 1. Установите помощника на iPhone
+                  </p>
+                </div>
+                <p className="mt-1.5 text-[12px] leading-relaxed text-zinc-400">
+                  Нажмите кнопку ниже — ваш личный код скопируется сам. В открывшемся окне
+                  нажмите <span className="text-zinc-200">«Вставить»</span> и{' '}
+                  <span className="text-zinc-200">«Добавить»</span>.
+                </p>
+
+                <button
+                  type="button"
+                  disabled={!profile?.ingest_token || busy || loading}
+                  onClick={() => void installShortcut()}
+                  className="mt-3.5 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 text-[15px] font-semibold leading-snug text-black transition-transform duration-150 active:scale-[0.97] disabled:opacity-40"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      Подготовка кода…
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={18} />
+                      Подключить iPhone
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Предупреждение для iOS 26 и ниже */}
+              {isLegacyIos ? (
+                <div className="mt-4 flex gap-3 rounded-2xl bg-amber-500/10 p-3.5 text-amber-200">
+                  <TriangleAlert size={18} className="mt-0.5 shrink-0" />
+                  <p className="text-[12px] leading-relaxed">
+                    На iOS {device.iosVersion} ещё нет автозапуска по пуш-уведомлениям (он появился в{' '}
+                    <span className="font-semibold">iOS 27</span>). Вы можете обновиться до iOS 27
+                    или настроить автозапись через <span className="font-semibold">Почту / SMS</span>{' '}
+                    ниже.
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Переключатель способа для Шага 2 */}
+              <div className="mt-4">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <p className="text-[13px] font-semibold text-zinc-200">
+                    Шаг 2. Включите автозапись в «Командах»
+                  </p>
+                  <div className="flex rounded-xl bg-zinc-800 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setSetupMode('push')}
+                      className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                        setupMode === 'push'
+                          ? 'bg-zinc-700 text-white'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      iOS 27+ (Пуши)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSetupMode('fallback')}
+                      className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                        setupMode === 'fallback'
+                          ? 'bg-zinc-700 text-white'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      iOS 26 (Почта / SMS)
+                    </button>
+                  </div>
+                </div>
+
+                {setupMode === 'push' ? (
+                  <div className="space-y-2">
+                    <StepCard number={1}>
+                      Откройте стандартное приложение <span className="text-zinc-200">«Команды»</span>{' '}
+                      → вкладка <span className="text-zinc-200">«Автоматизация»</span> внизу →{' '}
+                      <span className="text-zinc-200">«+»</span>.
+                    </StepCard>
+                    <StepCard number={2}>
+                      Выберите <span className="text-zinc-200">«Уведомление»</span> → нажмите{' '}
+                      <span className="text-zinc-200">«Выбрать»</span> и отметьте ваш банк (MBANK,
+                      Bakai Bank или OptimaBank).
+                    </StepCard>
+                    <StepCard number={3}>
+                      Включите <span className="text-zinc-200">«Немедленный запуск»</span> →{' '}
+                      <span className="text-zinc-200">«Далее»</span> → выберите добавленного
+                      помощника. Если банков несколько, повторите для каждого.
+                    </StepCard>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <StepCard number={1}>
+                      <span className="inline-flex items-center gap-1 text-zinc-200">
+                        <Mail size={13} /> В приложении банка
+                      </span>{' '}
+                      включите бесплатные уведомления об операциях на e-mail (или используйте SMS от
+                      банка).
+                    </StepCard>
+                    <StepCard number={2}>
+                      Откройте <span className="text-zinc-200">«Команды» → «Автоматизация» → «+»</span>{' '}
+                      → выберите <span className="text-zinc-200">«Электронная почта»</span> (или{' '}
+                      <span className="text-zinc-200">«Сообщение»</span> со словом{' '}
+                      <span className="text-zinc-200">KGS</span>).
+                    </StepCard>
+                    <StepCard number={3}>
+                      Включите <span className="text-zinc-200">«Немедленный запуск»</span> →{' '}
+                      <span className="text-zinc-200">«Далее»</span> → выберите добавленного
+                      помощника.
+                    </StepCard>
+                  </div>
+                )}
+              </div>
+
+              {/* Живой индикатор статуса первой операции */}
+              <div
+                className={`mt-5 rounded-3xl p-4 ${synced ? 'bg-emerald-500/10' : 'bg-zinc-800/60'}`}
+              >
+                {synced ? (
+                  <>
+                    <div className="flex items-start gap-3">
+                      <CircleCheck size={20} className="mt-0.5 shrink-0 text-emerald-400" />
+                      <div>
+                        <p className="text-[14px] font-semibold text-emerald-300">
+                          Автозапись работает!
+                        </p>
+                        <p className="mt-1 text-[12px] leading-relaxed text-emerald-200/70">
+                          Первая операция успешно получена и добавлена в ваш баланс.
+                        </p>
+                      </div>
+                    </div>
+                    <Button variant="secondary" className="mt-3 w-full" onClick={onGoToBalance}>
+                      Перейти к балансу
+                    </Button>
+                  </>
+                ) : (
+                  <div className="flex items-start gap-3">
+                    <Loader2 size={20} className="mt-0.5 shrink-0 animate-spin text-zinc-400" />
+                    <div>
+                      <p className="text-[14px] font-semibold text-zinc-300">
+                        Ожидаем первую операцию…
+                      </p>
+                      <p className="mt-1 text-[12px] leading-relaxed text-zinc-500">
+                        Переведите себе 1 сом или оплатите покупку — операция появится здесь сама, а
+                        в Telegram придёт кнопка выбора категории.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Спойлер с кодом подключения для продвинутых */}
+              <div className="mt-4 rounded-2xl border border-zinc-800 bg-black/25">
+                <button
+                  type="button"
+                  onClick={() => setShowTokenDetails((prev) => !prev)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-[12px] font-medium text-zinc-400 hover:text-zinc-200"
+                >
+                  <span className="flex items-center gap-2">
+                    <KeyRound size={14} />
+                    Код подключения (если нужно ввести вручную)
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    className={`transition-transform ${showTokenDetails ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {showTokenDetails ? (
+                  <div className="border-t border-zinc-800 px-4 pb-4 pt-3">
+                    {loading ? (
+                      <p className="flex items-center gap-2 text-[12px] text-zinc-500">
+                        <Loader2 size={14} className="animate-spin" />
+                        Загрузка кода…
+                      </p>
+                    ) : (
+                      <>
+                        <code className="block select-all break-all rounded-xl bg-black px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-300">
+                          {profile?.ingest_token || '—'}
+                        </code>
+                        <div className="mt-2.5 grid grid-cols-2 gap-2">
+                          <Button
+                            variant="secondary"
+                            disabled={!profile?.ingest_token || busy}
+                            onClick={() => void copyToken('Код скопирован в буфер обмена')}
+                          >
+                            <span className="flex items-center justify-center gap-2 text-[13px]">
+                              {copied ? (
+                                <Check size={15} className="text-emerald-400" />
+                              ) : (
+                                <Copy size={15} />
+                              )}
+                              Скопировать
+                            </span>
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={busy || !profile}
+                            onClick={() => setConfirmRegenerate(true)}
+                          >
+                            <span className="flex items-center justify-center gap-2 text-[13px]">
+                              {busy ? (
+                                <Loader2 size={15} className="animate-spin" />
+                              ) : (
+                                <RefreshCw size={15} />
+                              )}
+                              Обновить код
+                            </span>
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              {!synced ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="mt-4 w-full py-2 text-center text-[13px] font-medium text-zinc-500 transition-transform duration-150 active:scale-[0.97]"
+                >
+                  Настрою позже, пока буду вносить вручную
+                </button>
+              ) : null}
+            </>
+          )}
+      </BottomSheet>
+
+      <ConfirmDialog
+        open={confirmRegenerate}
+        title="Создать новый код?"
+        description="Старый код перестанет работать. Его нужно будет заново обновить в приложении «Команды»."
+        confirmLabel="Создать новый"
+        destructive
+        busy={busy}
+        onConfirm={() => void regenerate()}
+        onCancel={() => setConfirmRegenerate(false)}
+      />
+    </>
+  )
+}
+
+interface StepCardProps {
+  number: number
+  children: ReactNode
+}
+
+function StepCard({ number, children }: StepCardProps) {
+  return (
+    <div className="flex gap-3 rounded-2xl bg-zinc-800/60 p-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-700 text-[12px] font-semibold text-zinc-200">
+        {number}
+      </span>
+      <p className="text-[12px] leading-relaxed text-zinc-400">{children}</p>
+    </div>
+  )
+}
