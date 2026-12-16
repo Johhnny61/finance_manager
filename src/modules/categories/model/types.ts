@@ -6,6 +6,7 @@ export interface Category {
   icon: string
   color: string
   kind: CategoryKind
+  sort_order: number
   user_id: string | null
   created_at: string
 }

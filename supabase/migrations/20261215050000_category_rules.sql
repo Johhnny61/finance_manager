@@ -60,7 +60,8 @@ grant select, insert, update, delete on table public.category_rules to authentic
 create or replace function public.upsert_category_rule(
   p_type text,
   p_pattern text,
-  p_category_id uuid
+  p_category_id uuid,
+  p_user_id uuid default null
 )
 returns public.category_rules
 language plpgsql
@@ -68,7 +69,7 @@ security invoker
 set search_path = public
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := coalesce(auth.uid(), p_user_id);
   v_pattern text := btrim(lower(coalesce(p_pattern, '')));
   v_row public.category_rules;
 begin
@@ -89,7 +90,7 @@ begin
     from public.categories c
     where c.id = p_category_id
       and (c.user_id is null or c.user_id = v_user_id)
-      and (c.kind = p_type or c.kind = 'both')
+      and (c.type = p_type or c.type = 'both')
   ) then
     raise exception 'Категория недоступна';
   end if;
@@ -107,4 +108,4 @@ begin
 end;
 $$;
 
-grant execute on function public.upsert_category_rule(text, text, uuid) to authenticated;
+grant execute on function public.upsert_category_rule(text, text, uuid, uuid) to authenticated;

@@ -51,8 +51,12 @@ function ensureSeeded(): void {
 
 export function getDemoCategories(): DbCategory[] {
   ensureSeeded()
-  return readJson<DbCategory[]>(CATEGORIES_KEY, DEMO_CATEGORIES).map((category) => ({
+  return readJson<DbCategory[]>(CATEGORIES_KEY, DEMO_CATEGORIES).map((category, index) => ({
     ...category,
+    sort_order:
+      typeof category.sort_order === 'number' && Number.isFinite(category.sort_order)
+        ? category.sort_order
+        : index,
     user_id: category.user_id ?? null,
   }))
 }

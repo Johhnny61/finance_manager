@@ -25,7 +25,7 @@ interface QuickInputPanelProps {
 
 interface EditableOperation {
   key: string
-  type: TransactionKind
+  kind: TransactionKind
   amount: string
   categoryId: string
   comment: string
@@ -35,7 +35,7 @@ interface EditableOperation {
 function toEditable(operation: ParsedTransaction): EditableOperation {
   return {
     key: crypto.randomUUID(),
-    type: operation.type,
+    kind: operation.kind,
     amount: String(operation.amount),
     categoryId: operation.category_id,
     comment: operation.comment,
@@ -221,13 +221,13 @@ export function QuickInputPanel({
     )
   }
 
-  const changeOperationType = (operation: EditableOperation, type: TransactionKind) => {
+  const changeOperationKind = (operation: EditableOperation, kind: TransactionKind) => {
     const available = categories.filter(
-      (category) => category.kind === type || category.kind === 'both',
+      (category) => category.kind === kind || category.kind === 'both',
     )
     const currentAllowed = available.some((category) => category.id === operation.categoryId)
     updateOperation(operation.key, {
-      type,
+      kind,
       categoryId: currentAllowed ? operation.categoryId : (available[0]?.id ?? ''),
     })
   }
@@ -261,7 +261,7 @@ export function QuickInputPanel({
         const category = categories.find((item) => item.id === operation.categoryId)
         await transactionService.create({
           amount: operation.parsedAmount,
-          kind: operation.type,
+          kind: operation.kind,
           category_id: operation.categoryId,
           category_name: category?.name ?? 'Прочее',
           comment: operation.comment,
@@ -270,7 +270,7 @@ export function QuickInputPanel({
         })
         savedKeys.add(operation.key)
         await saveCategoryRule({
-          kind: operation.type,
+          kind: operation.kind,
           comment: operation.comment,
           categoryId: operation.categoryId,
         }).catch(() => undefined)
@@ -357,25 +357,25 @@ export function QuickInputPanel({
             {operations.map((operation) => {
               const available = categories.filter(
                 (category) =>
-                  category.kind === operation.type || category.kind === 'both',
+                  category.kind === operation.kind || category.kind === 'both',
               )
               return (
                 <div key={operation.key} className="rounded-2xl bg-zinc-900 p-3">
                   <div className="flex items-center gap-2">
                     <div className="flex shrink-0 rounded-xl bg-black/30 p-0.5">
-                      {(['expense', 'income'] as const).map((type) => (
+                      {(['expense', 'income'] as const).map((kind) => (
                         <button
-                          key={type}
+                          key={kind}
                           type="button"
-                          onClick={() => changeOperationType(operation, type)}
+                          onClick={() => changeOperationKind(operation, kind)}
                           className={cn(
                             'h-8 rounded-lg px-2.5 text-[12px] font-semibold transition-colors',
-                            operation.type === type
+                            operation.kind === kind
                               ? 'bg-zinc-700 text-white'
                               : 'text-zinc-400',
                           )}
                         >
-                          {type === 'expense' ? 'Расход' : 'Приход'}
+                          {kind === 'expense' ? 'Расход' : 'Приход'}
                         </button>
                       ))}
                     </div>

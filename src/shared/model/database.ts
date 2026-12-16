@@ -1,3 +1,6 @@
+// Контракт приложения: везде используем `kind`.
+// В Supabase колонки public.categories и public.transactions называются `type`,
+// маппинг `kind <-> type` выполняет только financeAdapter.
 export type MoneyKind = 'income' | 'expense'
 export type CategoryKind = MoneyKind | 'both'
 
@@ -7,6 +10,7 @@ export interface DbCategory {
   icon: string
   color: string
   kind: CategoryKind
+  sort_order: number
   user_id: string | null
   created_at: string
 }
@@ -16,6 +20,7 @@ export interface DbCreateCategory {
   icon: string
   color: string
   kind: MoneyKind
+  sort_order?: number
   user_id?: string
 }
 
@@ -24,6 +29,7 @@ export interface DbUpdateCategory {
   icon?: string
   color?: string
   kind?: CategoryKind
+  sort_order?: number
 }
 
 export interface DbTransaction {

@@ -135,18 +135,18 @@ function extractDate(chunk: string, base: Date): { date: Date; rest: string } {
   return { date: new Date(base), rest: chunk }
 }
 
-function detectType(chunk: string): TransactionKind {
+function detectKind(chunk: string): TransactionKind {
   const lower = chunk.toLowerCase()
   return INCOME_MARKERS.some((marker) => lower.includes(marker)) ? 'income' : 'expense'
 }
 
 function pickCategory(
-  type: TransactionKind,
+  kind: TransactionKind,
   chunk: string,
   categories: Category[],
 ): string {
   const available = categories.filter(
-    (category) => category.kind === type || category.kind === 'both',
+    (category) => category.kind === kind || category.kind === 'both',
   )
   const normalizedChunk = normalizePattern(chunk)
 
@@ -209,16 +209,16 @@ export function localParseTransactions(
       continue
     }
 
-    const type = detectType(chunk)
+    const kind = detectKind(chunk)
     const restWithoutAmount = rest.replace(amount.matched, ' ')
     const comment = cleanComment(restWithoutAmount)
-    const categoryId = pickCategory(type, chunk, categories)
+    const categoryId = pickCategory(kind, chunk, categories)
 
     operations.push({
-      type,
+      kind,
       amount: Math.round(amount.amount * 100) / 100,
       category_id: categoryId,
-      comment: comment || (type === 'income' ? 'Доход' : 'Расход'),
+      comment: comment || (kind === 'income' ? 'Доход' : 'Расход'),
       occurred_at: date.toISOString(),
     })
   }

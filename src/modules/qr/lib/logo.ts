@@ -2,10 +2,13 @@
  * Карта файла:
  * - loadElqrLogoBadge — грузит /logo.png, обрезает прозрачные поля по альфа-каналу
  *   и собирает белый скруглённый PNG-бейдж для центра QR (module-level cache)
+ * - loadElqrBadgeIcon — вырезает фирменную иконку из /elqr-logo.png для бейджа ELQR
  */
 
 const LOGO_URL = `${import.meta.env.BASE_URL}logo.png`
+const ELQR_LOGO_URL = `${import.meta.env.BASE_URL}elqr-logo.png`
 const BADGE_SIZE = 512
+const ELQR_ICON_SIZE = 256
 const ALPHA_THRESHOLD = 10
 const BADGE_PADDING_RATIO = 0.16
 
@@ -17,34 +20,39 @@ interface Bounds {
 }
 
 let badgePromise: Promise<string | null> | null = null
+let badgeIconPromise: Promise<string | null> | null = null
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, label = 'logo.png'): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.decoding = 'async'
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('logo.png не загрузился'))
+    image.onerror = () => reject(new Error(`${label} не загрузился`))
     image.src = src
   })
 }
 
-async function fetchLogoImage(): Promise<HTMLImageElement> {
+async function fetchImageAsset(url: string, label: string): Promise<HTMLImageElement> {
   try {
-    const response = await fetch(LOGO_URL, { cache: 'force-cache' })
+    const response = await fetch(url, { cache: 'force-cache' })
     if (!response.ok) {
-      throw new Error(`logo.png: HTTP ${response.status}`)
+      throw new Error(`${label}: HTTP ${response.status}`)
     }
     const blob = await response.blob()
     const objectUrl = URL.createObjectURL(blob)
     try {
-      return await loadImage(objectUrl)
+      return await loadImage(objectUrl, label)
     } finally {
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
     }
   } catch {
     // Фолбэк: прямое открытие картинки (например, если fetch запрещён политикой).
-    return loadImage(LOGO_URL)
+    return loadImage(url, label)
   }
+}
+
+function fetchLogoImage(): Promise<HTMLImageElement> {
+  return fetchImageAsset(LOGO_URL, 'logo.png')
 }
 
 function findAlphaBounds(data: Uint8ClampedArray, width: number, height: number): Bounds | null {
@@ -179,4 +187,123 @@ export function loadElqrLogoBadge(): Promise<string | null> {
     badgePromise = buildLogoBadge().catch(() => null)
   }
   return badgePromise
+}
+
+function findFirstIconBounds(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Bounds | null {
+  // В elqr-logo.png слева расположена иконка, справа — текстовая часть ELQR.
+  // Берём первую непрерывную группу колонок с непрозрачными пикселями.
+  let minX = -1
+  let maxX = -1
+  for (let x = 0; x < width; x += 1) {
+    let hasContent = false
+    for (let y = 0; y < height; y += 1) {
+      const alpha = data[(y * width + x) * 4 + 3] ?? 0
+      if (alpha > ALPHA_THRESHOLD) {
+        hasContent = true
+        break
+      }
+    }
+    if (hasContent) {
+      if (minX < 0) {
+        minX = x
+      }
+      maxX = x
+    } else if (minX >= 0) {
+      break
+    }
+  }
+
+  if (minX < 0 || maxX < minX) {
+    return null
+  }
+
+  let minY = height
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const alpha = data[(y * width + x) * 4 + 3] ?? 0
+      if (alpha > ALPHA_THRESHOLD) {
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+        break
+      }
+    }
+  }
+
+  if (maxY < minY) {
+    return null
+  }
+
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+}
+
+async function buildElqrBadgeIcon(): Promise<string | null> {
+  if (typeof document === 'undefined') {
+    return null
+  }
+
+  const image = await fetchImageAsset(ELQR_LOGO_URL, 'elqr-logo.png')
+  const width = image.naturalWidth || image.width
+  const height = image.naturalHeight || image.height
+  if (!width || !height) {
+    return null
+  }
+
+  const source = document.createElement('canvas')
+  source.width = width
+  source.height = height
+  const sourceContext = source.getContext('2d')
+  if (!sourceContext) {
+    return null
+  }
+  sourceContext.drawImage(image, 0, 0)
+
+  let bounds: Bounds | null = null
+  try {
+    const pixels = sourceContext.getImageData(0, 0, width, height)
+    bounds = findFirstIconBounds(pixels.data, width, height)
+  } catch {
+    // getImageData может быть запрещён (tainted canvas) — тогда используем весь логотип.
+  }
+
+  const crop = bounds ?? { x: 0, y: 0, width, height }
+  const icon = document.createElement('canvas')
+  icon.width = ELQR_ICON_SIZE
+  icon.height = ELQR_ICON_SIZE
+  const context = icon.getContext('2d')
+  if (!context) {
+    return null
+  }
+
+  context.clearRect(0, 0, ELQR_ICON_SIZE, ELQR_ICON_SIZE)
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+  const scale = Math.min(ELQR_ICON_SIZE / crop.width, ELQR_ICON_SIZE / crop.height)
+  const drawWidth = crop.width * scale
+  const drawHeight = crop.height * scale
+  context.drawImage(
+    source,
+    crop.x,
+    crop.y,
+    crop.width,
+    crop.height,
+    (ELQR_ICON_SIZE - drawWidth) / 2,
+    (ELQR_ICON_SIZE - drawHeight) / 2,
+    drawWidth,
+    drawHeight,
+  )
+
+  return icon.toDataURL('image/png')
+}
+
+/** Возвращает dataURL фирменной иконки ELQR из /elqr-logo.png или null. */
+export function loadElqrBadgeIcon(): Promise<string | null> {
+  if (!badgeIconPromise) {
+    badgeIconPromise = buildElqrBadgeIcon().catch(() => null)
+  }
+  return badgeIconPromise
 }

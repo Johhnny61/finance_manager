@@ -16,7 +16,7 @@ const DEMO_RULES_KEY = 'finance.demo.categoryRules'
 export interface CategoryRule {
   id: string
   user_id: string
-  type: MoneyKind
+  kind: MoneyKind
   pattern: string
   category_id: string
   hits: number
@@ -25,10 +25,13 @@ export interface CategoryRule {
 }
 
 function mapRuleRow(row: Record<string, unknown>): CategoryRule {
+  // В БД колонка называется `type`; в demo/localStorage могли сохраниться
+  // записи как с `type`, так и с `kind`.
+  const rawKind = row.type ?? row.kind
   return {
     id: String(row.id),
     user_id: String(row.user_id),
-    type: row.type === 'income' ? 'income' : 'expense',
+    kind: rawKind === 'income' ? 'income' : 'expense',
     pattern: String(row.pattern ?? ''),
     category_id: String(row.category_id),
     hits: Number(row.hits ?? 1),
@@ -113,7 +116,7 @@ export async function saveCategoryRule(input: SaveCategoryRuleInput): Promise<Ca
   if (!isSupabaseConfigured()) {
     const rules = readDemoRules()
     const existing = rules.find(
-      (rule) => rule.type === input.kind && rule.pattern === pattern,
+      (rule) => rule.kind === input.kind && rule.pattern === pattern,
     )
     const next: CategoryRule = existing
       ? {
@@ -125,7 +128,7 @@ export async function saveCategoryRule(input: SaveCategoryRuleInput): Promise<Ca
       : {
           id: crypto.randomUUID(),
           user_id: DEMO_USER_ID,
-          type: input.kind,
+          kind: input.kind,
           pattern,
           category_id: input.categoryId,
           hits: 1,
@@ -218,7 +221,7 @@ export function findMatchingRule(
   }
 
   const candidates = rules.filter(
-    (rule) => rule.type === kind && patternMatches(rule.pattern, normalized),
+    (rule) => rule.kind === kind && patternMatches(rule.pattern, normalized),
   )
   if (candidates.length === 0) {
     return null

@@ -8,16 +8,16 @@ function isoDaysAgo(days: number, hours: number, minutes: number): string {
 }
 
 export const DEMO_CATEGORIES: DbCategory[] = [
-  { id: 'cat-salary', name: 'Зарплата', icon: 'banknote', color: '#22c55e', kind: 'income', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-freelance', name: 'Фриланс', icon: 'laptop', color: '#4ade80', kind: 'income', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-food', name: 'Продукты', icon: 'shopping-cart', color: '#fb923c', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-cafe', name: 'Кафе', icon: 'coffee', color: '#f59e0b', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-transport', name: 'Транспорт', icon: 'bus', color: '#38bdf8', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-home', name: 'Жильё', icon: 'home', color: '#a78bfa', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-link', name: 'Связь', icon: 'wifi', color: '#60a5fa', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-fun', name: 'Развлечения', icon: 'clapperboard', color: '#f472b6', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-health', name: 'Здоровье', icon: 'heart-pulse', color: '#ef4444', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
-  { id: 'cat-other', name: 'Прочее', icon: 'circle-ellipsis', color: '#a1a1aa', kind: 'expense', user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-salary', name: 'Зарплата', icon: 'banknote', color: '#22c55e', kind: 'income', sort_order: 1, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-freelance', name: 'Фриланс', icon: 'laptop', color: '#4ade80', kind: 'income', sort_order: 2, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-food', name: 'Продукты', icon: 'shopping-cart', color: '#fb923c', kind: 'expense', sort_order: 3, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-cafe', name: 'Кафе', icon: 'coffee', color: '#f59e0b', kind: 'expense', sort_order: 4, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-transport', name: 'Транспорт', icon: 'bus', color: '#38bdf8', kind: 'expense', sort_order: 5, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-home', name: 'Жильё', icon: 'home', color: '#a78bfa', kind: 'expense', sort_order: 6, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-link', name: 'Связь', icon: 'wifi', color: '#60a5fa', kind: 'expense', sort_order: 7, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-fun', name: 'Развлечения', icon: 'clapperboard', color: '#f472b6', kind: 'expense', sort_order: 8, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-health', name: 'Здоровье', icon: 'heart-pulse', color: '#ef4444', kind: 'expense', sort_order: 9, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-other', name: 'Прочее', icon: 'circle-ellipsis', color: '#a1a1aa', kind: 'expense', sort_order: 10, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
 ]
 
 export const DEMO_TRANSACTIONS: DbTransaction[] = [

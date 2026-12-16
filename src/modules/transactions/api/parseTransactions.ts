@@ -28,11 +28,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function pickFallbackCategory(
-  type: TransactionKind,
+  kind: TransactionKind,
   categories: Category[],
 ): Category | undefined {
   const available = categories.filter(
-    (category) => category.kind === type || category.kind === 'both',
+    (category) => category.kind === kind || category.kind === 'both',
   )
   const generic = available.find((category) => {
     const name = category.name.trim().toLowerCase()
@@ -58,19 +58,19 @@ function sanitizeResponse(
       continue
     }
 
-    const type: TransactionKind = row.type === 'income' ? 'income' : 'expense'
+    const kind: TransactionKind = row.type === 'income' ? 'income' : 'expense'
     const amountRaw = typeof row.amount === 'number' ? row.amount : Number(row.amount)
     if (!Number.isFinite(amountRaw) || amountRaw <= 0) {
       continue
     }
 
     const allowed = categories.filter(
-      (category) => category.kind === type || category.kind === 'both',
+      (category) => category.kind === kind || category.kind === 'both',
     )
     const requestedId = typeof row.category_id === 'string' ? row.category_id : ''
     const category =
       allowed.find((item) => item.id === requestedId) ??
-      pickFallbackCategory(type, categories)
+      pickFallbackCategory(kind, categories)
     if (!category) {
       continue
     }
@@ -80,7 +80,7 @@ function sanitizeResponse(
     const comment = typeof row.comment === 'string' ? row.comment.trim().slice(0, 200) : ''
 
     operations.push({
-      type,
+      kind,
       amount: Math.round(amountRaw * 100) / 100,
       category_id: category.id,
       comment: comment || category.name,

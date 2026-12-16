@@ -40,7 +40,7 @@ export interface FinanceAdapter {
 function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
   const amountRaw = row.amount
   const amount = typeof amountRaw === 'number' ? amountRaw : Number(amountRaw)
-  const rawKind = row.type ?? row.kind
+  const rawKind = row.type
 
   return {
     id: String(row.id),
@@ -59,8 +59,9 @@ function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
 }
 
 function mapCategoryRow(row: Record<string, unknown>): DbCategory {
-  const rawKind = row.type ?? row.kind
+  const rawKind = row.type
   const userId = row.user_id
+  const sortOrder = Number(row.sort_order)
 
   return {
     id: String(row.id),
@@ -68,6 +69,7 @@ function mapCategoryRow(row: Record<string, unknown>): DbCategory {
     icon: String(row.icon ?? 'tag'),
     color: String(row.color ?? '#71717a'),
     kind: rawKind === 'income' ? 'income' : rawKind === 'both' ? 'both' : 'expense',
+    sort_order: Number.isFinite(sortOrder) ? sortOrder : 0,
     user_id: userId === null || userId === undefined ? null : String(userId),
     created_at: String(row.created_at),
   }
@@ -107,22 +109,31 @@ const demoAdapter: FinanceAdapter = {
   },
   async listCategories(userId) {
     const rows = getDemoCategories()
-    if (!userId) {
-      return rows
-    }
-    return rows.filter((row) => row.user_id === null || row.user_id === userId)
+    const scoped = userId
+      ? rows.filter((row) => row.user_id === null || row.user_id === userId)
+      : rows
+    return scoped.toSorted(
+      (a, b) =>
+        a.sort_order - b.sort_order ||
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+    )
   },
   async createCategory(payload) {
+    const existing = getDemoCategories()
+    const nextSortOrder =
+      payload.sort_order ??
+      (existing.length > 0 ? Math.max(...existing.map((row) => row.sort_order)) + 1 : 0)
     const row: DbCategory = {
       id: crypto.randomUUID(),
       name: payload.name,
       icon: payload.icon,
       color: payload.color,
       kind: payload.kind,
+      sort_order: nextSortOrder,
       user_id: payload.user_id ?? DEMO_USER_ID,
       created_at: new Date().toISOString(),
     }
-    setDemoCategories([...getDemoCategories(), row])
+    setDemoCategories([...existing, row])
     return row
   },
   async updateCategory(id, payload, userId) {
@@ -231,7 +242,9 @@ const supabaseAdapter: FinanceAdapter = {
     const scoped = userId
       ? query.or(`user_id.is.null,user_id.eq.${userId}`)
       : query.is('user_id', null)
-    const { data, error } = await scoped.order('created_at', { ascending: true })
+    const { data, error } = await scoped
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true })
 
     if (error) {
       throw error
@@ -261,7 +274,8 @@ const supabaseAdapter: FinanceAdapter = {
         name: payload.name,
         icon: payload.icon,
         color: payload.color,
-        kind: payload.kind,
+        type: payload.kind,
+        sort_order: payload.sort_order ?? 0,
         user_id: userId,
       })
       .select('*')
@@ -280,9 +294,16 @@ const supabaseAdapter: FinanceAdapter = {
       throw new Error('Требуется авторизация')
     }
 
+    const updateData: Record<string, unknown> = {}
+    if (payload.name !== undefined) updateData.name = payload.name
+    if (payload.icon !== undefined) updateData.icon = payload.icon
+    if (payload.color !== undefined) updateData.color = payload.color
+    if (payload.kind !== undefined) updateData.type = payload.kind
+    if (payload.sort_order !== undefined) updateData.sort_order = payload.sort_order
+
     const { data, error } = await getSupabaseClient()
       .from('categories')
-      .update(payload)
+      .update(updateData)
       .eq('id', id)
       .eq('user_id', resolvedUserId)
       .select('*')

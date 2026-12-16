@@ -163,6 +163,7 @@ async function copySystemCategory(
     icon: payload.icon ?? source.icon,
     color: payload.color ?? source.color,
     kind: source.kind === 'income' ? 'income' : 'expense',
+    sort_order: source.sort_order,
     user_id: userId,
   })
 

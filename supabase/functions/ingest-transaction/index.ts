@@ -33,7 +33,7 @@ interface CategoryRule {
 interface UserCategory {
   id: string
   name: string
-  type: TransactionType
+  type: TransactionType | 'both'
   isUserOwned: boolean
 }
 
@@ -235,7 +235,7 @@ async function loadUserCategories(
     .order('created_at', { ascending: true })
 
   if (filterType) {
-    query = query.eq('type', filterType)
+    query = query.in('type', [filterType, 'both'])
   }
 
   const { data, error } = await query
@@ -253,7 +253,11 @@ async function loadUserCategories(
     .map((row) => ({
       id: String(row.id),
       name: String(row.name).trim(),
-      type: (row.type === 'income' ? 'income' : 'expense') as TransactionType,
+      type: (row.type === 'income'
+        ? 'income'
+        : row.type === 'both'
+          ? 'both'
+          : 'expense') as TransactionType | 'both',
       isUserOwned: row.user_id !== null,
     }))
 
