@@ -11,6 +11,7 @@ export type {
 } from './model/types'
 export { AddTransactionSheet } from './ui/AddTransactionSheet'
 export { QuickAddFab } from './ui/QuickAddFab'
+export { QuickInputSheet } from './ui/QuickInputSheet'
 export { TransactionFilters } from './ui/TransactionFilters'
 export { TransactionList, TransactionListSkeleton } from './ui/TransactionList'
 export { TransactionEditSheet } from './ui/TransactionEditSheet'

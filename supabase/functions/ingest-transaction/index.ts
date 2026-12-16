@@ -5,10 +5,12 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-ingest-token',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
 }
 
 const MAX_BODY_BYTES = 64 * 1024
+const AUTO_CATEGORY_LABEL = '✨ Авто (по правилам)'
+const UNSORTED_CATEGORY_NAME = 'не разобрано'
 
 type TransactionType = 'income' | 'expense'
 
@@ -28,14 +30,16 @@ interface CategoryRule {
   keywords: string[]
 }
 
-// Число перед «сом» / KGS. Пробелы — разделители тысяч, запятая/точка — копейки.
-// Квантификаторы ограничены, чтобы исключить катастрофический backtracking.
+interface UserCategory {
+  id: string
+  name: string
+  type: TransactionType
+  isUserOwned: boolean
+}
+
 const RAW_AMOUNT_RE =
   /(\d+(?:[ \u00A0\u202F]\d{3}){0,4}(?:[.,]\d{1,2})?|\d{1,3}(?:[.,]\d{3}){1,4}(?:[.,]\d{1,2})?)\s*(?:kgs|сом(?:ов|а)?)(?![а-яёa-z])/i
 
-// Уведомления банков часто заканчиваются строкой «Баланс: … сом». Если в
-// тексте есть другая сумма, предпочитаем её, чтобы не записать баланс.
-// «Пополнение баланса на …» намеренно не считается строкой баланса.
 const BALANCE_CONTEXT_RE = /(?:баланс|остаток|доступно)(?![а-яёa-z])[^.!?\n]{0,24}:?\s*$/i
 
 const INCOME_MARKERS = ['пополнени', 'зачислени', 'поступлени', 'перевод от']
@@ -145,7 +149,7 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   return parsed
 }
 
-function collectTokens(req: Request, body: Record<string, unknown>): string[] {
+function collectTokens(req: Request, body: Record<string, unknown> = {}): string[] {
   const tokens = new Set<string>()
 
   const headerToken = req.headers.get('x-ingest-token')?.trim()
@@ -172,7 +176,11 @@ function collectTokens(req: Request, body: Record<string, unknown>): string[] {
   return [...tokens].filter((token) => token.length > 0 && token.length <= 512)
 }
 
-async function resolveUserId(admin: SupabaseClient, req: Request, body: Record<string, unknown>): Promise<string> {
+async function resolveUserId(
+  admin: SupabaseClient,
+  req: Request,
+  body: Record<string, unknown> = {},
+): Promise<string> {
   const tokens = collectTokens(req, body)
   if (tokens.length === 0) {
     throw new HttpError(401, 'Передайте ingest_token в заголовке или теле запроса')
@@ -189,7 +197,6 @@ async function resolveUserId(admin: SupabaseClient, req: Request, body: Record<s
     }
   }
 
-  // Дополнительно принимаем обычный Supabase access_token.
   for (const token of tokens) {
     if (token.split('.').length !== 3) {
       continue
@@ -202,6 +209,69 @@ async function resolveUserId(admin: SupabaseClient, req: Request, body: Record<s
   }
 
   throw new HttpError(401, 'Неверный ingest_token')
+}
+
+async function loadUserCategories(
+  admin: SupabaseClient,
+  userId: string,
+  filterType: TransactionType | null = null,
+): Promise<UserCategory[]> {
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('hidden_category_ids')
+    .eq('id', userId)
+    .maybeSingle()
+
+  const hiddenIds = new Set<string>(
+    Array.isArray(profile?.hidden_category_ids)
+      ? profile.hidden_category_ids.filter((id: unknown): id is string => typeof id === 'string')
+      : [],
+  )
+
+  let query = admin
+    .from('categories')
+    .select('id, name, type, user_id')
+    .or(`user_id.is.null,user_id.eq.${userId}`)
+    .order('created_at', { ascending: true })
+
+  if (filterType) {
+    query = query.eq('type', filterType)
+  }
+
+  const { data, error } = await query
+  if (error) {
+    throw new HttpError(500, `Не удалось загрузить категории: ${error.message}`)
+  }
+
+  const rows = (data ?? []) as Array<Record<string, unknown>>
+  const filtered = rows
+    .filter((row) => {
+      const id = String(row.id ?? '')
+      const isSystem = row.user_id === null
+      return !(isSystem && hiddenIds.has(id))
+    })
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name).trim(),
+      type: (row.type === 'income' ? 'income' : 'expense') as TransactionType,
+      isUserOwned: row.user_id !== null,
+    }))
+
+  const dedupedMap = new Map<string, UserCategory>()
+  for (const item of filtered) {
+    const key = `${item.type}:${item.name.toLowerCase()}`
+    const existing = dedupedMap.get(key)
+    if (!existing || (!existing.isUserOwned && item.isUserOwned)) {
+      dedupedMap.set(key, item)
+    }
+  }
+
+  return [...dedupedMap.values()]
+}
+
+function buildSelectableNames(categories: UserCategory[]): string[] {
+  const selectable = categories.filter((c) => c.name.toLowerCase() !== UNSORTED_CATEGORY_NAME)
+  return [AUTO_CATEGORY_LABEL, ...selectable.map((c) => c.name)]
 }
 
 function optionalString(value: unknown, field: string): string | undefined {
@@ -344,10 +414,10 @@ function parseOccurredAt(value: unknown): string {
   return date.toISOString()
 }
 
-function detectCategory(text: string, type: TransactionType): string {
+function detectCategoryByKeywords(text: string, type: TransactionType): string | null {
   const rules = type === 'income' ? INCOME_CATEGORY_RULES : EXPENSE_CATEGORY_RULES
   const match = rules.find((rule) => rule.keywords.some((keyword) => text.includes(keyword)))
-  return match?.category ?? 'Прочее'
+  return match?.category ?? null
 }
 
 // --- «Умная память»: правила пользователя из public.category_rules ---
@@ -431,7 +501,6 @@ async function findRuleCategory(
     .limit(500)
 
   if (error) {
-    // Таблица может отсутствовать до применения миграции — не ломаем ingest.
     console.error('category_rules lookup failed', error.message)
     return null
   }
@@ -465,6 +534,30 @@ async function findRuleCategory(
   return { id: String(category.id), name: String(category.name) }
 }
 
+async function learnCategoryRule(
+  admin: SupabaseClient,
+  userId: string,
+  type: TransactionType,
+  comment: string,
+  categoryId: string,
+): Promise<void> {
+  const pattern = normalizePattern(comment)
+  if (!pattern) {
+    return
+  }
+
+  const { error } = await admin.rpc('upsert_category_rule', {
+    p_user_id: userId,
+    p_pattern: pattern,
+    p_type: type,
+    p_category_id: categoryId,
+  })
+
+  if (error) {
+    console.error('upsert_category_rule failed', error.message)
+  }
+}
+
 function findAmountMatch(text: string): RegExpExecArray | null {
   const globalRe = new RegExp(RAW_AMOUNT_RE.source, 'gi')
   let balanceMatch: RegExpExecArray | null = null
@@ -481,7 +574,11 @@ function findAmountMatch(text: string): RegExpExecArray | null {
   return balanceMatch
 }
 
-function parseNotification(rawText: string): Pick<TransactionPayload, 'type' | 'amount' | 'category_name'> {
+function parseNotification(rawText: string): {
+  type: TransactionType
+  amount: number
+  keywordCategory: string | null
+} {
   const text = rawText.trim()
   if (!text) {
     throw new HttpError(400, 'raw_text не может быть пустым')
@@ -499,29 +596,44 @@ function parseNotification(rawText: string): Pick<TransactionPayload, 'type' | '
   return {
     type,
     amount,
-    category_name: detectCategory(lowerText, type),
+    keywordCategory: detectCategoryByKeywords(lowerText, type),
   }
 }
 
-function buildTransaction(body: Record<string, unknown>): TransactionPayload {
+function buildTransaction(body: Record<string, unknown>): {
+  payload: TransactionPayload
+  explicitCategoryName: string | undefined
+  keywordCategory: string | null
+} {
   const rawText = optionalString(body.raw_text, 'raw_text')
   const occurredAt = parseOccurredAt(body.occurred_at)
   const source = limitText(
     optionalString(body.source, 'source') ?? (rawText ? 'notification' : 'manual'),
     100,
   )
+  const requestedCategory = optionalString(body.category_name, 'category_name')
+  const explicitCategoryName =
+    requestedCategory &&
+    requestedCategory !== AUTO_CATEGORY_LABEL &&
+    requestedCategory.toLowerCase() !== UNSORTED_CATEGORY_NAME
+      ? requestedCategory
+      : undefined
 
   if (rawText) {
     const parsed = parseNotification(rawText)
     return {
-      type: parsed.type,
-      amount: parsed.amount,
-      currency: 'KGS',
-      category_id: null,
-      category_name: parsed.category_name,
-      comment: limitText(optionalString(body.comment, 'comment') ?? rawText, 2000),
-      source,
-      occurred_at: occurredAt,
+      explicitCategoryName,
+      keywordCategory: parsed.keywordCategory,
+      payload: {
+        type: parsed.type,
+        amount: parsed.amount,
+        currency: 'KGS',
+        category_id: null,
+        category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
+        comment: limitText(optionalString(body.comment, 'comment') ?? rawText, 2000),
+        source,
+        occurred_at: occurredAt,
+      },
     }
   }
 
@@ -530,15 +642,20 @@ function buildTransaction(body: Record<string, unknown>): TransactionPayload {
     throw new HttpError(400, 'Поле type должно быть income или expense')
   }
 
+  const comment = limitText(optionalString(body.comment, 'comment') ?? '', 2000)
   return {
-    type,
-    amount: normalizeAmount(body.amount),
-    currency: normalizeCurrency(body.currency),
-    category_id: null,
-    category_name: limitText(optionalString(body.category_name, 'category_name') ?? 'Прочее', 100),
-    comment: limitText(optionalString(body.comment, 'comment') ?? '', 2000),
-    source,
-    occurred_at: occurredAt,
+    explicitCategoryName,
+    keywordCategory: detectCategoryByKeywords(comment.toLowerCase(), type),
+    payload: {
+      type,
+      amount: normalizeAmount(body.amount),
+      currency: normalizeCurrency(body.currency),
+      category_id: null,
+      category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
+      comment,
+      source,
+      occurred_at: occurredAt,
+    },
   }
 }
 
@@ -547,22 +664,183 @@ Deno.serve(async (req) => {
     return new Response(null, { status: 204, headers: corsHeaders })
   }
 
+  // --- GET: получение списка актуальных категорий ---
+  if (req.method === 'GET') {
+    try {
+      const admin = getAdminClient()
+      const userId = await resolveUserId(admin, req)
+      const url = new URL(req.url)
+      const filterType = normalizeType(url.searchParams.get('type') ?? undefined)
+      const categories = await loadUserCategories(admin, userId, filterType)
+      const selectable = categories.filter((c) => c.name.toLowerCase() !== UNSORTED_CATEGORY_NAME)
+
+      return json({
+        names: buildSelectableNames(categories),
+        categories: selectable,
+      })
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return json({ error: error.message }, error.status)
+      }
+      console.error('ingest-transaction GET error', error)
+      return json({ error: 'Внутренняя ошибка сервера' }, 500)
+    }
+  }
+
+  // --- PATCH: обновление категории и комментария уже сохранённой операции ---
+  if (req.method === 'PATCH') {
+    try {
+      const body = await readJson(req)
+      const admin = getAdminClient()
+      const userId = await resolveUserId(admin, req, body)
+
+      const transactionId =
+        optionalString(body.transaction_id, 'transaction_id') ?? optionalString(body.id, 'id')
+      if (!transactionId) {
+        throw new HttpError(400, 'Поле transaction_id обязательно для PATCH')
+      }
+
+      const { data: existingTx, error: fetchError } = await admin
+        .from('transactions')
+        .select('id, type, comment, category_id, category_name')
+        .eq('id', transactionId)
+        .eq('user_id', userId)
+        .maybeSingle()
+
+      if (fetchError) {
+        throw new HttpError(500, `Ошибка поиска транзакции: ${fetchError.message}`)
+      }
+      if (!existingTx) {
+        throw new HttpError(404, 'Транзакция не найдена')
+      }
+
+      const txType = (existingTx.type === 'income' ? 'income' : 'expense') as TransactionType
+      const newComment =
+        body.comment !== undefined
+          ? limitText(optionalString(body.comment, 'comment') ?? '', 2000)
+          : String(existingTx.comment ?? '')
+
+      const requestedCategory = optionalString(body.category_name, 'category_name')
+      const updates: Record<string, unknown> = {
+        comment: newComment,
+      }
+
+      if (
+        requestedCategory &&
+        requestedCategory !== AUTO_CATEGORY_LABEL &&
+        requestedCategory.toLowerCase() !== UNSORTED_CATEGORY_NAME
+      ) {
+        const userCategories = await loadUserCategories(admin, userId, txType)
+        const allUserCategories = await loadUserCategories(admin, userId, null)
+        const targetLower = requestedCategory.toLowerCase()
+        const matched =
+          userCategories.find((c) => c.name.toLowerCase() === targetLower) ??
+          allUserCategories.find((c) => c.name.toLowerCase() === targetLower)
+
+        if (matched) {
+          updates.category_id = matched.id
+          updates.category_name = matched.name
+          updates.is_reviewed = true
+          if (newComment && matched.name.toLowerCase() !== 'прочее') {
+            await learnCategoryRule(admin, userId, txType, newComment, matched.id)
+          }
+        }
+      } else if (newComment) {
+        // Если нажали «✨ Авто», но дописали комментарий «Что это?» — пробуем подобрать по новому комментарию
+        const learned = await findRuleCategory(admin, userId, txType, newComment)
+        if (learned && learned.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+          updates.category_id = learned.id
+          updates.category_name = learned.name
+          updates.is_reviewed = true
+        }
+      }
+
+      const { data: updatedTx, error: updateError } = await admin
+        .from('transactions')
+        .update(updates)
+        .eq('id', transactionId)
+        .eq('user_id', userId)
+        .select('*')
+        .single()
+
+      if (updateError) {
+        throw new HttpError(500, `Не удалось обновить операцию: ${updateError.message}`)
+      }
+
+      return json({ transaction: updatedTx }, 200)
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return json({ error: error.message }, error.status)
+      }
+      console.error('ingest-transaction PATCH error', error)
+      return json({ error: 'Внутренняя ошибка сервера' }, 500)
+    }
+  }
+
   if (req.method !== 'POST') {
     return json({ error: 'Метод не поддерживается' }, 405)
   }
 
+  // --- POST: первичное мгновенное сохранение операции ---
   try {
     const body = await readJson(req)
     const admin = getAdminClient()
     const userId = await resolveUserId(admin, req, body)
-    const payload = buildTransaction(body)
+    const { payload, explicitCategoryName, keywordCategory } = buildTransaction(body)
 
-    // Сначала проверяем «Умную память»: сохранённое пользователем правило
-    // важнее автоматической категории по ключевым словам.
-    const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
-    if (learnedCategory) {
-      payload.category_id = learnedCategory.id
-      payload.category_name = learnedCategory.name
+    const userCategories = await loadUserCategories(admin, userId, payload.type)
+    const allUserCategories = await loadUserCategories(admin, userId, null)
+
+    const findCategoryByName = (name: string) => {
+      const target = name.trim().toLowerCase()
+      return (
+        userCategories.find((c) => c.name.toLowerCase() === target) ??
+        allUserCategories.find((c) => c.name.toLowerCase() === target) ??
+        null
+      )
+    }
+
+    let isResolved = false
+
+    if (explicitCategoryName) {
+      const matched = findCategoryByName(explicitCategoryName)
+      if (matched) {
+        payload.category_id = matched.id
+        payload.category_name = matched.name
+        isResolved = true
+        if (payload.comment && matched.name.toLowerCase() !== 'прочее') {
+          await learnCategoryRule(admin, userId, payload.type, payload.comment, matched.id)
+        }
+      }
+    }
+
+    if (!isResolved) {
+      const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
+      if (learnedCategory && learnedCategory.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+        payload.category_id = learnedCategory.id
+        payload.category_name = learnedCategory.name
+        isResolved = true
+      }
+    }
+
+    if (!isResolved && keywordCategory) {
+      const matchedKeywordCat = findCategoryByName(keywordCategory)
+      if (matchedKeywordCat) {
+        payload.category_id = matchedKeywordCat.id
+        payload.category_name = matchedKeywordCat.name
+        isResolved = true
+      }
+    }
+
+    if (!isResolved) {
+      const unsortedCat = findCategoryByName('Не разобрано') ?? findCategoryByName('Прочее')
+      if (unsortedCat) {
+        payload.category_id = unsortedCat.id
+        payload.category_name = unsortedCat.name
+      } else {
+        payload.category_id = null
+        payload.category_name = 'Не разобрано'
+      }
     }
 
     const { data, error } = await admin
@@ -570,7 +848,7 @@ Deno.serve(async (req) => {
       .insert({
         user_id: userId,
         ...payload,
-        is_reviewed: false,
+        is_reviewed: isResolved,
       })
       .select('*')
       .single()
@@ -579,7 +857,12 @@ Deno.serve(async (req) => {
       throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
     }
 
-    const response: Record<string, unknown> = { transaction: data }
+    const response: Record<string, unknown> = {
+      transaction: data,
+      transaction_id: data.id,
+      category_names: buildSelectableNames(userCategories),
+    }
+
     if (optionalString(body.raw_text, 'raw_text')) {
       response.parsed = {
         type: payload.type,

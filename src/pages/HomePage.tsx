@@ -22,6 +22,7 @@ import { BalanceSheet } from '@/modules/profile'
 import {
   AddTransactionSheet,
   QuickAddFab,
+  QuickInputSheet,
   TransactionEditSheet,
   TransactionFilters,
   TransactionList,
@@ -67,8 +68,7 @@ export function HomePage() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Transaction | null>(null)
   const [adding, setAdding] = useState(false)
-  const [addingMode, setAddingMode] = useState<'manual' | 'quick'>('manual')
-  const [autoDictation, setAutoDictation] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
   const [mbankOpen, setMbankOpen] = useState(false)
   const [statementOpen, setStatementOpen] = useState(false)
   const [breakdownType, setBreakdownType] = useState<MoneyKind | null>(null)
@@ -198,20 +198,15 @@ export function HomePage() {
   }
 
   const openAddManually = () => {
-    setAddingMode('manual')
-    setAutoDictation(false)
     setAdding(true)
   }
 
   const openAddByVoice = () => {
-    setAddingMode('quick')
-    setAutoDictation(true)
-    setAdding(true)
+    setQuickOpen(true)
   }
 
   const closeAdd = () => {
     setAdding(false)
-    setAutoDictation(false)
   }
 
   return (
@@ -339,10 +334,13 @@ export function HomePage() {
       <AddTransactionSheet
         open={adding}
         categories={categories}
-        initialMode={addingMode}
-        autoStartDictation={autoDictation}
         onClose={closeAdd}
         onCategoryCreated={addCategory}
+      />
+      <QuickInputSheet
+        open={quickOpen}
+        categories={categories}
+        onClose={() => setQuickOpen(false)}
       />
       {remote ? (
         <MbankOnboardingSheet

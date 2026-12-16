@@ -21,8 +21,6 @@ interface QuickInputPanelProps {
   onDone: () => void
   /** Сразу запустить диктовку (или поставить фокус в поле ввода). */
   autoStart?: boolean
-  /** Вызывается один раз, когда автостарт был использован. */
-  onAutoStart?: () => void
 }
 
 interface EditableOperation {
@@ -59,7 +57,6 @@ export function QuickInputPanel({
   categories,
   onDone,
   autoStart = false,
-  onAutoStart,
 }: QuickInputPanelProps) {
   const [text, setText] = useState('')
   const [operations, setOperations] = useState<EditableOperation[]>([])
@@ -157,7 +154,6 @@ export function QuickInputPanel({
       } else {
         textareaRef.current?.focus()
       }
-      onAutoStart?.()
     }
   })
 
