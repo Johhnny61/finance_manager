@@ -12,6 +12,10 @@ export interface Transaction {
   occurred_at: string
   is_reviewed: boolean
   created_at: string
+  source?: string
+  merchant_name?: string | null
+  raw_text?: string | null
+  ai_suggested_category?: boolean
 }
 
 export interface CreateTransactionDTO {
@@ -32,6 +36,7 @@ export interface UpdateTransactionDTO {
   comment?: string
   occurred_at?: string
   is_reviewed?: boolean
+  ai_suggested_category?: boolean
 }
 
 export type TransactionFilter = 'all' | 'unreviewed' | 'income' | 'expense'

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
@@ -14,6 +15,23 @@ interface TransactionEditSheetProps {
   onClose: () => void
   onNext?: () => void
   onCategoryCreated?: (category: Category) => void
+  focusField?: 'note' | 'category' | null
+}
+
+function formatSourceLabel(source?: string): string {
+  const normalized = source?.trim()
+  if (!normalized) {
+    return ''
+  }
+  const labels: Record<string, string> = {
+    notification: 'Уведомление',
+    manual: 'Вручную',
+    apple_wallet: 'Apple Wallet',
+    bank_push: 'Банковский push',
+    'apple_wallet+bank': 'Apple Wallet + банк',
+    ios_shortcut: 'iOS Shortcut',
+  }
+  return labels[normalized.toLowerCase()] ?? normalized
 }
 
 export function TransactionEditSheet({
@@ -23,12 +41,15 @@ export function TransactionEditSheet({
   onClose,
   onNext,
   onCategoryCreated,
+  focusField = null,
 }: TransactionEditSheetProps) {
   const [shown, setShown] = useState<Transaction | null>(transaction)
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [saving, setSaving] = useState(false)
   const [newCategoryOpen, setNewCategoryOpen] = useState(false)
+  const noteInputRef = useRef<HTMLInputElement | null>(null)
+  const categorySectionRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     setNewCategoryOpen(false)
@@ -46,10 +67,57 @@ export function TransactionEditSheet({
     }
   }, [categories, categoryId])
 
+  const activeId = transaction?.id ?? null
+
+  useEffect(() => {
+    if (!activeId || !focusField) {
+      return
+    }
+
+    let timer: number | null = null
+    const frame = window.requestAnimationFrame(() => {
+      // Ждём, пока BottomSheet смонтируется и завершит анимацию открытия.
+      timer = window.setTimeout(() => {
+        if (focusField === 'note') {
+          const input = noteInputRef.current
+          if (!input) {
+            return
+          }
+          input.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          input.focus({ preventScroll: true })
+          const length = input.value.length
+          try {
+            input.setSelectionRange(length, length)
+          } catch {
+            // Некоторые типы input не поддерживают выделение
+          }
+        } else if (focusField === 'category') {
+          categorySectionRef.current?.scrollIntoView({
+            block: 'center',
+            behavior: 'smooth',
+          })
+        }
+      }, 320)
+    })
+
+    return () => {
+      window.cancelAnimationFrame(frame)
+      if (timer !== null) {
+        window.clearTimeout(timer)
+      }
+    }
+  }, [activeId, focusField])
+
   const active = transaction ?? shown
   if (!active) {
     return null
   }
+
+  const merchantLine = active.merchant_name?.trim()
+    ? [active.merchant_name.trim(), formatSourceLabel(active.source)]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
 
   const save = async (goNext = false) => {
     if (!transaction) {
@@ -66,6 +134,7 @@ export function TransactionEditSheet({
         category_name: selectedCategory?.name ?? transaction.category_name ?? 'Прочее',
         comment,
         is_reviewed: true,
+        ai_suggested_category: false,
       })
 
       const categoryChanged = nextCategoryId !== (transaction.category_id ?? null)
@@ -108,26 +177,46 @@ export function TransactionEditSheet({
   return (
     <>
       <BottomSheet open={Boolean(transaction)} title="Операция" onClose={onClose}>
-        <div className="mb-5 text-center">
+        <div className="mb-4 text-center">
           <Amount value={active.amount} kind={active.kind} signed size="xl" />
+          {merchantLine ? (
+            <p className="mt-1.5 text-[13px] text-zinc-500">{merchantLine}</p>
+          ) : null}
         </div>
-        <p className="mb-2 text-[13px] font-medium text-zinc-500">Категория</p>
-        <CategoryPicker
-          categories={categories}
-          kind={active.kind}
-          value={categoryId}
-          onChange={setCategoryId}
-          onCreate={() => setNewCategoryOpen(true)}
-        />
+
+        {active.ai_suggested_category && !active.is_reviewed ? (
+          <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-amber-400/10 p-3.5 ring-1 ring-amber-400/20">
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300">
+              <Sparkles size={14} />
+            </span>
+            <p className="text-[13px] leading-relaxed text-amber-100">
+              {'ИИ подобрал категорию по названию точки — подтвердите или впишите, что это было'}
+            </p>
+          </div>
+        ) : null}
+
+        <div ref={categorySectionRef}>
+          <p className="mb-2 text-[13px] font-medium text-zinc-500">Категория</p>
+          <CategoryPicker
+            categories={categories}
+            kind={active.kind}
+            value={categoryId}
+            onChange={setCategoryId}
+            onCreate={() => setNewCategoryOpen(true)}
+          />
+        </div>
+
         <label className="mt-4 block">
-          <span className="mb-2 block text-[13px] font-medium text-zinc-500">Комментарий</span>
+          <span className="mb-2 block text-[13px] font-medium text-zinc-500">Что это?</span>
           <input
+            ref={noteInputRef}
             value={comment}
             onChange={(event) => setComment(event.target.value)}
-            placeholder="Например, Глобус"
+            placeholder="Например, Глобус или кофе"
             className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
           />
         </label>
+
         <div className="mt-5 space-y-2">
           <Button onClick={() => void save(false)} disabled={saving}>
             Сохранить

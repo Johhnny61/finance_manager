@@ -42,6 +42,17 @@ export interface DbTransaction {
   occurred_at: string
   is_reviewed: boolean
   created_at: string
+  source?: string
+  merchant_name?: string | null
+  raw_text?: string | null
+  ai_suggested_category?: boolean
+}
+
+export type DbBankId = 'mbank' | 'bakai' | 'optima' | 'demir' | 'kicb' | 'other'
+
+export interface DbEnabledFeatures {
+  bank_push: boolean
+  apple_wallet: boolean
 }
 
 export interface DbProfile {
@@ -54,6 +65,11 @@ export interface DbProfile {
   initial_balance: number
   initial_balance_set: boolean
   hidden_category_ids: string[]
+  phone: string | null
+  primary_bank: DbBankId
+  tracked_banks: DbBankId[]
+  enabled_features: DbEnabledFeatures
+  onboarding_completed: boolean
   created_at: string
   updated_at: string
 }
@@ -62,6 +78,11 @@ export interface DbUpdateProfile {
   initial_balance?: number
   initial_balance_set?: boolean
   hidden_category_ids?: string[]
+  phone?: string | null
+  primary_bank?: DbBankId
+  tracked_banks?: DbBankId[]
+  enabled_features?: DbEnabledFeatures
+  onboarding_completed?: boolean
 }
 
 export interface DbCreateTransaction {
@@ -82,4 +103,5 @@ export interface DbUpdateTransaction {
   comment?: string
   occurred_at?: string
   is_reviewed?: boolean
+  ai_suggested_category?: boolean
 }

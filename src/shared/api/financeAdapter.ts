@@ -1,7 +1,9 @@
 import type {
+  DbBankId,
   DbCategory,
   DbCreateCategory,
   DbCreateTransaction,
+  DbEnabledFeatures,
   DbProfile,
   DbTransaction,
   DbUpdateCategory,
@@ -55,6 +57,14 @@ function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
     occurred_at: String(row.occurred_at),
     is_reviewed: Boolean(row.is_reviewed),
     created_at: String(row.created_at),
+    source:
+      typeof row.source === 'string' && row.source.trim().length > 0 ? row.source : 'manual',
+    merchant_name:
+      typeof row.merchant_name === 'string' && row.merchant_name.trim().length > 0
+        ? row.merchant_name
+        : null,
+    raw_text: typeof row.raw_text === 'string' ? row.raw_text : null,
+    ai_suggested_category: row.ai_suggested_category === true,
   }
 }
 
@@ -75,11 +85,41 @@ function mapCategoryRow(row: Record<string, unknown>): DbCategory {
   }
 }
 
+const DB_BANK_IDS: readonly DbBankId[] = ['mbank', 'bakai', 'optima', 'demir', 'kicb', 'other']
+
+function isDbBankId(value: unknown): value is DbBankId {
+  return typeof value === 'string' && (DB_BANK_IDS as readonly string[]).includes(value)
+}
+
+function mapEnabledFeatures(value: unknown): DbEnabledFeatures {
+  const record =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+
+  return {
+    bank_push: typeof record?.bank_push === 'boolean' ? record.bank_push : true,
+    apple_wallet: typeof record?.apple_wallet === 'boolean' ? record.apple_wallet : false,
+  }
+}
+
+function mapTrackedBanks(value: unknown): DbBankId[] {
+  if (!Array.isArray(value)) {
+    return ['mbank']
+  }
+
+  const valid = Array.from(new Set(value.filter(isDbBankId)))
+  return valid.length > 0 ? valid : ['mbank']
+}
+
 function mapProfileRow(row: Record<string, unknown>): DbProfile {
   const telegramId = row.telegram_id
   const balanceRaw = row.initial_balance
   const parsedBalance =
     typeof balanceRaw === 'number' ? balanceRaw : Number(balanceRaw ?? 0)
+  const phone =
+    typeof row.phone === 'string' && row.phone.trim().length > 0 ? row.phone.trim() : null
+  const primaryBank = isDbBankId(row.primary_bank) ? row.primary_bank : 'mbank'
 
   return {
     id: String(row.id),
@@ -93,6 +133,11 @@ function mapProfileRow(row: Record<string, unknown>): DbProfile {
     hidden_category_ids: Array.isArray(row.hidden_category_ids)
       ? row.hidden_category_ids.filter((id): id is string => typeof id === 'string')
       : [],
+    phone,
+    primary_bank: primaryBank,
+    tracked_banks: mapTrackedBanks(row.tracked_banks),
+    enabled_features: mapEnabledFeatures(row.enabled_features),
+    onboarding_completed: row.onboarding_completed === true,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at ?? row.created_at),
   }
@@ -179,6 +224,10 @@ const demoAdapter: FinanceAdapter = {
       occurred_at: payload.occurred_at,
       is_reviewed: payload.is_reviewed ?? true,
       created_at: now,
+      source: 'manual',
+      merchant_name: null,
+      raw_text: null,
+      ai_suggested_category: false,
     }
     setDemoTransactions([row, ...getDemoTransactions()])
     return row

@@ -1,0 +1,130 @@
+// deno-lint-ignore-file no-import-prefix
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import webpush from 'npm:web-push@3'
+
+export interface PushNotificationPayload {
+  title: string
+  body: string
+  url: string
+  transactionId?: string | null
+  kind?: string | null
+}
+
+interface PushSubscriptionRow {
+  id: string
+  endpoint: string
+  p256dh: string
+  auth: string
+}
+
+function getStatusCode(error: unknown): number | null {
+  if (typeof error === 'object' && error !== null && 'statusCode' in error) {
+    const statusCode = Number((error as { statusCode?: unknown }).statusCode)
+    return Number.isFinite(statusCode) ? statusCode : null
+  }
+  return null
+}
+
+/**
+ * Создаёт in-app уведомление и (если настроены VAPID) отправляет Web Push
+ * на все подписки пользователя. Никогда не бросает исключение.
+ */
+export async function sendPushNotification(
+  admin: SupabaseClient,
+  userId: string,
+  payload: PushNotificationPayload,
+): Promise<void> {
+  try {
+    try {
+      const { error: insertError } = await admin.from('notifications').insert({
+        user_id: userId,
+        title: payload.title,
+        body: payload.body,
+        url: payload.url,
+        transaction_id: payload.transactionId ?? null,
+        kind: payload.kind ?? null,
+      })
+
+      if (insertError) {
+        console.error('sendPushNotification: не удалось сохранить уведомление', insertError.message)
+      }
+    } catch (error) {
+      console.error('sendPushNotification: ошибка сохранения уведомления', error)
+    }
+
+    try {
+      const publicKey = Deno.env.get('VAPID_PUBLIC_KEY')?.trim()
+      const privateKey = Deno.env.get('VAPID_PRIVATE_KEY')?.trim()
+      if (!publicKey || !privateKey) {
+        return
+      }
+
+      const { data, error } = await admin
+        .from('push_subscriptions')
+        .select('id, endpoint, p256dh, auth')
+        .eq('user_id', userId)
+
+      if (error) {
+        console.error('sendPushNotification: не удалось загрузить подписки', error.message)
+        return
+      }
+
+      const subscriptions = (data ?? []) as PushSubscriptionRow[]
+      if (subscriptions.length === 0) {
+        return
+      }
+
+      const subject = Deno.env.get('VAPID_SUBJECT')?.trim() || 'mailto:noreply@example.com'
+      webpush.setVapidDetails(subject, publicKey, privateKey)
+
+      const body = JSON.stringify({
+        title: payload.title,
+        body: payload.body,
+        url: payload.url,
+        data: {
+          url: payload.url,
+          transactionId: payload.transactionId ?? null,
+          kind: payload.kind ?? null,
+        },
+      })
+
+      await Promise.all(
+        subscriptions.map(async (subscription) => {
+          try {
+            await webpush.sendNotification(
+              {
+                endpoint: String(subscription.endpoint),
+                keys: {
+                  p256dh: String(subscription.p256dh),
+                  auth: String(subscription.auth),
+                },
+              },
+              body,
+            )
+          } catch (error) {
+            const statusCode = getStatusCode(error)
+            if (statusCode === 404 || statusCode === 410) {
+              const { error: deleteError } = await admin
+                .from('push_subscriptions')
+                .delete()
+                .eq('id', subscription.id)
+              if (deleteError) {
+                console.error(
+                  'sendPushNotification: не удалось удалить протухшую подписку',
+                  deleteError.message,
+                )
+              }
+              return
+            }
+
+            console.error('sendPushNotification: ошибка отправки Web Push', statusCode, error)
+          }
+        }),
+      )
+    } catch (error) {
+      console.error('sendPushNotification: ошибка Web Push', error)
+    }
+  } catch (error) {
+    console.error('sendPushNotification: непредвиденная ошибка', error)
+  }
+}

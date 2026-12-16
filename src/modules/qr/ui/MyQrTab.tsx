@@ -8,6 +8,7 @@ import { Check, ChevronDown, Copy, LoaderCircle, Settings2, Share2 } from 'lucid
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildElqrLink } from '@/lib/elqr'
 import { triggerHaptic } from '@/lib/haptics'
+import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { cn } from '@/shared/lib/cn'
 import { Button } from '@/shared/ui/Button'
 import { Toggle } from '@/shared/ui/Toggle'
@@ -102,6 +103,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
   const draftKeyRef = useRef<number | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
   const feedbackTimerRef = useRef<number | null>(null)
+  const userEditedPhoneRef = useRef(false)
 
   const amount = useMemo(() => parseAmountInput(amountText), [amountText])
 
@@ -123,6 +125,30 @@ export function MyQrTab({ draft }: MyQrTabProps) {
       // localStorage может быть недоступен в приватном режиме.
     }
   }, [phone])
+
+  useEffect(() => {
+    let active = true
+
+    void (async () => {
+      try {
+        const profile = await getFinanceAdapter().getProfile()
+        if (!active || !profile?.phone || userEditedPhoneRef.current) {
+          return
+        }
+        const digits = profile.phone.replace(/\D/g, '')
+        if (!/^996\d{9}$/.test(digits)) {
+          return
+        }
+        setPhone(digits)
+      } catch {
+        // Профиль недоступен — остаёмся на номере из localStorage.
+      }
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -333,7 +359,10 @@ export function MyQrTab({ draft }: MyQrTabProps) {
                 autoComplete="tel"
                 placeholder="996550997709"
                 value={phone}
-                onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 15))}
+                onChange={(event) => {
+                  userEditedPhoneRef.current = true
+                  setPhone(event.target.value.replace(/\D/g, '').slice(0, 15))
+                }}
                 className="mt-1 h-11 w-full rounded-2xl bg-zinc-800/70 px-3 text-[16px] tabular-nums text-white outline-none placeholder:text-zinc-600"
               />
               <p className="mt-1 text-[12px] text-zinc-600">

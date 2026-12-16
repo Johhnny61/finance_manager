@@ -1,6 +1,7 @@
 // deno-lint-ignore-file no-import-prefix
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { sendPushNotification } from '../_shared/notifications.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,6 +12,12 @@ const corsHeaders = {
 const MAX_BODY_BYTES = 64 * 1024
 const AUTO_CATEGORY_LABEL = '✨ Авто (по правилам)'
 const UNSORTED_CATEGORY_NAME = 'не разобрано'
+const GEMINI_MODEL = 'gemini-3.1-flash-lite'
+const GEMINI_TIMEOUT_MS = 9000
+const DEDUP_WINDOW_MINUTES = 3
+const MAX_MERCHANT_LENGTH = 200
+const MAX_RAW_TEXT_LENGTH = 2000
+const AUTO_SOURCES = new Set(['apple_wallet', 'bank_push'])
 
 type TransactionType = 'income' | 'expense'
 
@@ -22,7 +29,16 @@ interface TransactionPayload {
   category_name: string
   comment: string
   source: string
+  merchant_name: string | null
+  raw_text: string | null
+  ai_suggested_category: boolean
   occurred_at: string
+}
+
+interface BuiltTransaction {
+  payload: TransactionPayload
+  explicitCategoryName: string | undefined
+  keywordCategory: string | null
 }
 
 interface CategoryRule {
@@ -35,6 +51,19 @@ interface UserCategory {
   name: string
   type: TransactionType | 'both'
   isUserOwned: boolean
+}
+
+interface CategoryResolution {
+  categoryId: string | null
+  categoryName: string
+  aiSuggested: boolean
+  resolved: boolean
+  aiAttempted: boolean
+}
+
+interface ClaimOutcome {
+  merged: boolean
+  transaction: Record<string, unknown>
 }
 
 const RAW_AMOUNT_RE =
@@ -292,6 +321,63 @@ function optionalString(value: unknown, field: string): string | undefined {
 
 function limitText(value: string, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value
+}
+
+function normalizeMerchantName(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim().replace(/\s+/g, ' ')
+  return trimmed ? limitText(trimmed, MAX_MERCHANT_LENGTH) : null
+}
+
+function merchantFromBody(body: Record<string, unknown>): string | null {
+  return normalizeMerchantName(body.merchant) ?? normalizeMerchantName(body.merchant_name)
+}
+
+function parseExplicitCategoryName(body: Record<string, unknown>): string | undefined {
+  const requestedCategory = optionalString(body.category_name, 'category_name')
+  return requestedCategory &&
+    requestedCategory !== AUTO_CATEGORY_LABEL &&
+    requestedCategory.toLowerCase() !== UNSORTED_CATEGORY_NAME
+    ? requestedCategory
+    : undefined
+}
+
+function trimOrEmpty(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function isCategoryUndefined(categoryId: unknown, categoryName: unknown): boolean {
+  const id = typeof categoryId === 'string' ? categoryId.trim() : ''
+  if (!id) {
+    return true
+  }
+  const name = typeof categoryName === 'string' ? categoryName.trim().toLowerCase() : ''
+  return name === '' || name === UNSORTED_CATEGORY_NAME
+}
+
+function formatAmount(value: number): string {
+  if (!Number.isFinite(value)) {
+    return String(value)
+  }
+  return String(Math.round(value * 100) / 100)
+}
+
+function findCategoryByName(
+  categories: UserCategory[],
+  allCategories: UserCategory[],
+  name: string,
+): UserCategory | null {
+  const target = name.trim().toLowerCase()
+  if (!target) {
+    return null
+  }
+  return (
+    categories.find((c) => c.name.toLowerCase() === target) ??
+    allCategories.find((c) => c.name.toLowerCase() === target) ??
+    null
+  )
 }
 
 function parseAmountString(input: string): number {
@@ -604,27 +690,75 @@ function parseNotification(rawText: string): {
   }
 }
 
-function buildTransaction(body: Record<string, unknown>): {
-  payload: TransactionPayload
-  explicitCategoryName: string | undefined
-  keywordCategory: string | null
-} {
-  const rawText = optionalString(body.raw_text, 'raw_text')
+function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
+  const rawTextFull = optionalString(body.raw_text, 'raw_text') ?? null
+  const storedRawText = rawTextFull ? limitText(rawTextFull, MAX_RAW_TEXT_LENGTH) : null
   const occurredAt = parseOccurredAt(body.occurred_at)
+  const requestedSource = optionalString(body.source, 'source')
   const source = limitText(
-    optionalString(body.source, 'source') ?? (rawText ? 'notification' : 'manual'),
+    requestedSource ?? (rawTextFull ? 'notification' : 'manual'),
     100,
   )
-  const requestedCategory = optionalString(body.category_name, 'category_name')
-  const explicitCategoryName =
-    requestedCategory &&
-    requestedCategory !== AUTO_CATEGORY_LABEL &&
-    requestedCategory.toLowerCase() !== UNSORTED_CATEGORY_NAME
-      ? requestedCategory
-      : undefined
+  const explicitCategoryName = parseExplicitCategoryName(body)
+  const merchantName = merchantFromBody(body)
 
-  if (rawText) {
-    const parsed = parseNotification(rawText)
+  // --- Apple Wallet: сумма/тип/мерчант приходят готовыми JSON-полями ---
+  if (source === 'apple_wallet') {
+    const type =
+      normalizeType(optionalString(body.type, 'type') ?? optionalString(body.kind, 'kind')) ?? 'expense'
+    const amount = normalizeAmount(body.amount)
+    const comment = limitText(optionalString(body.comment, 'comment') ?? '', 2000)
+    const keywordText = `${merchantName ?? ''} ${comment}`.toLowerCase()
+
+    return {
+      explicitCategoryName,
+      keywordCategory: detectCategoryByKeywords(keywordText, type),
+      payload: {
+        type,
+        amount,
+        currency: normalizeCurrency(body.currency),
+        category_id: null,
+        category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
+        comment,
+        source: 'apple_wallet',
+        merchant_name: merchantName,
+        raw_text: storedRawText,
+        ai_suggested_category: false,
+        occurred_at: occurredAt,
+      },
+    }
+  }
+
+  // --- Пуш банка: разбираем raw_text существующим парсером уведомлений ---
+  if (source === 'bank_push') {
+    if (!rawTextFull) {
+      throw new HttpError(400, 'Поле raw_text обязательно для bank_push')
+    }
+    const parsed = parseNotification(rawTextFull)
+    const comment = limitText(optionalString(body.comment, 'comment') ?? rawTextFull, 2000)
+
+    return {
+      explicitCategoryName,
+      keywordCategory: parsed.keywordCategory,
+      payload: {
+        type: parsed.type,
+        amount: parsed.amount,
+        currency: normalizeCurrency(body.currency),
+        category_id: null,
+        category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
+        comment,
+        source: 'bank_push',
+        merchant_name: merchantName,
+        raw_text: storedRawText,
+        ai_suggested_category: false,
+        occurred_at: occurredAt,
+      },
+    }
+  }
+
+  // --- Обратная совместимость: notification / manual / прочие source ---
+  if (rawTextFull) {
+    const parsed = parseNotification(rawTextFull)
     return {
       explicitCategoryName,
       keywordCategory: parsed.keywordCategory,
@@ -634,8 +768,11 @@ function buildTransaction(body: Record<string, unknown>): {
         currency: 'KGS',
         category_id: null,
         category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
-        comment: limitText(optionalString(body.comment, 'comment') ?? rawText, 2000),
+        comment: limitText(optionalString(body.comment, 'comment') ?? rawTextFull, 2000),
         source,
+        merchant_name: merchantName,
+        raw_text: storedRawText,
+        ai_suggested_category: false,
         occurred_at: occurredAt,
       },
     }
@@ -658,8 +795,550 @@ function buildTransaction(body: Record<string, unknown>): {
       category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
       comment,
       source,
+      merchant_name: merchantName,
+      raw_text: storedRawText,
+      ai_suggested_category: false,
       occurred_at: occurredAt,
     },
+  }
+}
+
+// --- AI-категоризация Apple Wallet по названию фирмы (Gemini) ---
+
+function extractGeminiText(payload: unknown): string | null {
+  if (!isRecord(payload) || !Array.isArray(payload.candidates) || payload.candidates.length === 0) {
+    return null
+  }
+
+  const first = payload.candidates[0]
+  if (!isRecord(first) || !isRecord(first.content) || !Array.isArray(first.content.parts)) {
+    return null
+  }
+
+  const text = first.content.parts
+    .filter((part) => !(isRecord(part) && part.thought === true))
+    .map((part) => (isRecord(part) && typeof part.text === 'string' ? part.text : ''))
+    .join('')
+    .trim()
+
+  if (!text) {
+    return null
+  }
+
+  return text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+}
+
+async function suggestCategoryWithGemini(
+  merchant: string,
+  amount: number,
+  type: TransactionType,
+  categories: UserCategory[],
+): Promise<UserCategory | null> {
+  const apiKey = Deno.env.get('GEMINI_API_KEY')?.trim()
+  if (!apiKey) {
+    return null
+  }
+
+  const candidates = categories.filter(
+    (category) =>
+      (category.type === type || category.type === 'both') &&
+      category.name.toLowerCase() !== UNSORTED_CATEGORY_NAME,
+  )
+  if (candidates.length === 0) {
+    return null
+  }
+
+  const prompt = [
+    'Ты помогаешь категоризировать личные траты по названию магазина или фирмы из Apple Pay.',
+    'Верни ТОЛЬКО JSON-объект без markdown и пояснений: {"category_id":"...","category_name":"..."}',
+    'Выбери наиболее вероятную категорию из списка категорий пользователя по названию фирмы.',
+    'Примеры: GLOBUS → Продукты, YANDEX GO → Такси, BUBLIK → Кафе, APTEKA → Здоровье.',
+    'Если название непонятно, верни пустые строки: {"category_id":"","category_name":""}.',
+    '',
+    `Название фирмы (merchant): ${merchant}`,
+    `Сумма: ${amount} KGS`,
+    `Тип операции: ${type === 'income' ? 'доход' : 'расход'}`,
+    `Категории пользователя (JSON): ${JSON.stringify(candidates.map((c) => ({ id: c.id, name: c.name })))}`,
+  ].join('\n')
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: prompt }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 256,
+            responseMimeType: 'application/json',
+            thinkingConfig: {
+              thinkingBudget: 0,
+            },
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                category_id: { type: 'STRING' },
+                category_name: { type: 'STRING' },
+              },
+              required: ['category_id', 'category_name'],
+              propertyOrdering: ['category_id', 'category_name'],
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+      },
+    )
+
+    if (!response.ok) {
+      const details = await response.text().catch(() => '')
+      console.error('Gemini category error', response.status, details.slice(0, 300))
+      return null
+    }
+
+    const payload: unknown = await response.json()
+    const text = extractGeminiText(payload)
+    if (!text) {
+      return null
+    }
+
+    const parsed: unknown = JSON.parse(text)
+    if (!isRecord(parsed)) {
+      return null
+    }
+
+    const requestedId = typeof parsed.category_id === 'string' ? parsed.category_id.trim() : ''
+    const requestedName = typeof parsed.category_name === 'string' ? parsed.category_name.trim() : ''
+
+    if (requestedId) {
+      const byId = candidates.find((category) => category.id === requestedId)
+      if (byId) {
+        return byId
+      }
+    }
+
+    if (requestedName && requestedName.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+      const byName = candidates.find(
+        (category) => category.name.toLowerCase() === requestedName.toLowerCase(),
+      )
+      if (byName) {
+        return byName
+      }
+    }
+
+    return null
+  } catch (error) {
+    console.error(
+      'Gemini category request failed',
+      error instanceof Error ? error.message : error,
+    )
+    return null
+  }
+}
+
+async function resolveAppleWalletCategory(
+  admin: SupabaseClient,
+  userId: string,
+  payload: TransactionPayload,
+  explicitCategoryName: string | undefined,
+  categories: UserCategory[],
+  allCategories: UserCategory[],
+  skipAiForMerchant: string | null = null,
+): Promise<CategoryResolution> {
+  const byName = (name: string) => findCategoryByName(categories, allCategories, name)
+
+  // 1. Явно переданная категория из тела запроса.
+  if (explicitCategoryName) {
+    const matched = byName(explicitCategoryName)
+    if (matched) {
+      return {
+        categoryId: matched.id,
+        categoryName: matched.name,
+        aiSuggested: false,
+        resolved: true,
+        aiAttempted: false,
+      }
+    }
+  }
+
+  const merchant = (payload.merchant_name ?? '').trim()
+  const comment = payload.comment.trim()
+
+  // 2. Правила «Умной памяти» по мерчанту, затем по комментарию.
+  if (merchant) {
+    const merchantRule = await findRuleCategory(admin, userId, payload.type, merchant)
+    if (merchantRule && merchantRule.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+      return {
+        categoryId: merchantRule.id,
+        categoryName: merchantRule.name,
+        aiSuggested: false,
+        resolved: true,
+        aiAttempted: false,
+      }
+    }
+  }
+
+  if (comment && comment.toLowerCase() !== merchant.toLowerCase()) {
+    const commentRule = await findRuleCategory(admin, userId, payload.type, comment)
+    if (commentRule && commentRule.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+      return {
+        categoryId: commentRule.id,
+        categoryName: commentRule.name,
+        aiSuggested: false,
+        resolved: true,
+        aiAttempted: false,
+      }
+    }
+  }
+
+  // 3. Ключевые слова по мерчанту/комментарию.
+  const keywordText = `${merchant} ${comment}`.toLowerCase()
+  const keywordCategory = detectCategoryByKeywords(keywordText, payload.type)
+  if (keywordCategory) {
+    const matched = byName(keywordCategory)
+    if (matched && matched.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+      return {
+        categoryId: matched.id,
+        categoryName: matched.name,
+        aiSuggested: false,
+        resolved: true,
+        aiAttempted: false,
+      }
+    }
+  }
+
+  // 4. Gemini по названию фирмы.
+  const canTryAi =
+    Boolean(merchant) &&
+    (!skipAiForMerchant ||
+      skipAiForMerchant.trim().toLowerCase() !== merchant.toLowerCase())
+
+  if (canTryAi) {
+    const aiCategory = await suggestCategoryWithGemini(
+      merchant,
+      payload.amount,
+      payload.type,
+      categories,
+    )
+    if (aiCategory) {
+      return {
+        categoryId: aiCategory.id,
+        categoryName: aiCategory.name,
+        aiSuggested: true,
+        resolved: true,
+        aiAttempted: true,
+      }
+    }
+  }
+
+  const fallback = byName('Не разобрано') ?? byName('Прочее')
+  return {
+    categoryId: fallback?.id ?? null,
+    categoryName: fallback?.name ?? 'Не разобрано',
+    aiSuggested: false,
+    resolved: false,
+    aiAttempted: canTryAi,
+  }
+}
+
+// --- Дедупликация apple_wallet + bank_push ---
+
+function isMissingRpcError(error: { code?: string | null; message?: string | null }): boolean {
+  const code = error.code ?? ''
+  const message = (error.message ?? '').toLowerCase()
+  if (code === 'PGRST202' || code === '42883') {
+    return true
+  }
+  return (
+    message.includes('could not find the function') ||
+    (message.includes('function') && message.includes('does not exist'))
+  )
+}
+
+function parseClaimOutcome(data: unknown): ClaimOutcome | null {
+  let value = data
+  if (Array.isArray(value)) {
+    value = value[0]
+  }
+  if (!isRecord(value)) {
+    return null
+  }
+  const transaction = isRecord(value.transaction) ? value.transaction : null
+  if (!transaction) {
+    return null
+  }
+  return {
+    merged: value.merged === true,
+    transaction,
+  }
+}
+
+async function claimTransactionViaRpc(
+  admin: SupabaseClient,
+  userId: string,
+  payload: TransactionPayload,
+  isReviewed: boolean,
+): Promise<ClaimOutcome | null> {
+  const { data, error } = await admin.rpc('ingest_claim_transaction', {
+    p_user_id: userId,
+    p_source: payload.source,
+    p_type: payload.type,
+    p_amount: payload.amount,
+    p_currency: payload.currency,
+    p_category_id: payload.category_id,
+    p_category_name: payload.category_name,
+    p_comment: payload.comment,
+    p_occurred_at: payload.occurred_at,
+    p_merchant_name: payload.merchant_name,
+    p_raw_text: payload.raw_text,
+    p_ai_suggested_category: payload.ai_suggested_category,
+    p_is_reviewed: isReviewed,
+  })
+
+  if (error) {
+    if (isMissingRpcError(error)) {
+      console.warn('ingest_claim_transaction RPC недоступна, используется fallback', error.message)
+      return null
+    }
+    throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
+  }
+
+  const outcome = parseClaimOutcome(data)
+  if (!outcome) {
+    console.error('ingest_claim_transaction returned unexpected payload', data)
+    throw new HttpError(500, 'Некорректный ответ ingest_claim_transaction')
+  }
+  return outcome
+}
+
+async function claimTransactionFallback(
+  admin: SupabaseClient,
+  userId: string,
+  payload: TransactionPayload,
+  isReviewed: boolean,
+): Promise<ClaimOutcome> {
+  const since = new Date(Date.now() - DEDUP_WINDOW_MINUTES * 60 * 1000).toISOString()
+  const { data: existing, error: lookupError } = await admin
+    .from('transactions')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('amount', payload.amount)
+    .eq('type', payload.type)
+    .in('source', ['apple_wallet', 'bank_push'])
+    .neq('source', payload.source)
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (lookupError) {
+    throw new HttpError(500, `Не удалось проверить дубли: ${lookupError.message}`)
+  }
+
+  if (existing) {
+    const updates: Record<string, unknown> = {
+      source: 'apple_wallet+bank',
+    }
+
+    if (!trimOrEmpty(existing.raw_text) && payload.raw_text) {
+      updates.raw_text = payload.raw_text
+    }
+    if (!trimOrEmpty(existing.merchant_name) && payload.merchant_name) {
+      updates.merchant_name = payload.merchant_name
+    }
+
+    if (
+      isCategoryUndefined(existing.category_id, existing.category_name) &&
+      payload.category_id &&
+      payload.category_name.trim() !== '' &&
+      payload.category_name.trim().toLowerCase() !== UNSORTED_CATEGORY_NAME
+    ) {
+      updates.category_id = payload.category_id
+      updates.category_name = payload.category_name
+      updates.ai_suggested_category = payload.ai_suggested_category
+      updates.is_reviewed = false
+    }
+
+    const { data: updated, error: updateError } = await admin
+      .from('transactions')
+      .update(updates)
+      .eq('id', existing.id)
+      .eq('user_id', userId)
+      .select('*')
+      .single()
+
+    if (updateError) {
+      throw new HttpError(500, `Не удалось объединить операцию: ${updateError.message}`)
+    }
+
+    return { merged: true, transaction: updated as Record<string, unknown> }
+  }
+
+  const { data, error: insertError } = await admin
+    .from('transactions')
+    .insert({
+      user_id: userId,
+      ...payload,
+      is_reviewed: isReviewed,
+    })
+    .select('*')
+    .single()
+
+  if (insertError) {
+    throw new HttpError(500, `Не удалось сохранить операцию: ${insertError.message}`)
+  }
+
+  return { merged: false, transaction: data as Record<string, unknown> }
+}
+
+async function finalizeMergedTransaction(
+  admin: SupabaseClient,
+  userId: string,
+  transaction: Record<string, unknown>,
+  payload: TransactionPayload,
+  categories: UserCategory[],
+  allCategories: UserCategory[],
+  aiAttemptedMerchant: string | null,
+): Promise<Record<string, unknown>> {
+  const transactionId =
+    typeof transaction.id === 'string' ? transaction.id : String(transaction.id ?? '')
+  if (!transactionId) {
+    return transaction
+  }
+
+  if (!isCategoryUndefined(transaction.category_id, transaction.category_name)) {
+    return transaction
+  }
+
+  const merchantName = trimOrEmpty(transaction.merchant_name)
+  if (!merchantName) {
+    return transaction
+  }
+
+  const type: TransactionType = transaction.type === 'income' ? 'income' : 'expense'
+  const mergedPayload: TransactionPayload = {
+    ...payload,
+    type,
+    amount: Number(transaction.amount ?? payload.amount),
+    comment: typeof transaction.comment === 'string' ? transaction.comment : payload.comment,
+    category_id: null,
+    category_name: 'Не разобрано',
+    ai_suggested_category: false,
+    merchant_name: merchantName,
+  }
+
+  const resolution = await resolveAppleWalletCategory(
+    admin,
+    userId,
+    mergedPayload,
+    undefined,
+    categories,
+    allCategories,
+    aiAttemptedMerchant,
+  )
+
+  if (!resolution.resolved) {
+    return transaction
+  }
+
+  const { data, error } = await admin
+    .from('transactions')
+    .update({
+      category_id: resolution.categoryId,
+      category_name: resolution.categoryName,
+      ai_suggested_category: resolution.aiSuggested,
+      is_reviewed: false,
+    })
+    .eq('id', transactionId)
+    .eq('user_id', userId)
+    .select('*')
+    .single()
+
+  if (error) {
+    console.error('Не удалось обновить категорию объединённой операции', error.message)
+    return transaction
+  }
+
+  return data as Record<string, unknown>
+}
+
+async function maybeSendPush(
+  admin: SupabaseClient,
+  userId: string,
+  transaction: Record<string, unknown>,
+  payload: TransactionPayload,
+): Promise<void> {
+  const transactionId =
+    typeof transaction.id === 'string' ? transaction.id : String(transaction.id ?? '')
+  if (!transactionId) {
+    return
+  }
+
+  const amountText = formatAmount(payload.amount)
+  const comment = typeof transaction.comment === 'string' ? transaction.comment : payload.comment
+  const merchantName =
+    typeof transaction.merchant_name === 'string' && transaction.merchant_name.trim()
+      ? transaction.merchant_name.trim()
+      : (payload.merchant_name ?? '')
+
+  let notification: {
+    title: string
+    body: string
+    url: string
+    transactionId: string
+    kind: string
+  } | null = null
+
+  if (
+    payload.source === 'apple_wallet' &&
+    transaction.ai_suggested_category === true &&
+    comment.trim() === '' &&
+    merchantName
+  ) {
+    const categoryName =
+      typeof transaction.category_name === 'string' && transaction.category_name.trim()
+        ? transaction.category_name.trim()
+        : payload.category_name
+    notification = {
+      title: `${merchantName} · ${amountText} сом`,
+      body: `Категория: ${categoryName}. Нажмите, чтобы вписать, что это было`,
+      url: `/?review_tx=${encodeURIComponent(transactionId)}&focus=note`,
+      transactionId,
+      kind: 'apple_wallet_note',
+    }
+  } else if (
+    payload.source === 'bank_push' &&
+    isCategoryUndefined(transaction.category_id, transaction.category_name)
+  ) {
+    notification = {
+      title: 'Выберите категорию',
+      body: `Выберите категорию по оплате ${amountText} сом`,
+      url: `/?review_tx=${encodeURIComponent(transactionId)}&focus=category`,
+      transactionId,
+      kind: 'bank_push_category',
+    }
+  }
+
+  if (!notification) {
+    return
+  }
+
+  try {
+    await sendPushNotification(admin, userId, notification)
+  } catch (error) {
+    console.error('sendPushNotification failed', error)
   }
 }
 
@@ -736,15 +1415,14 @@ Deno.serve(async (req) => {
       ) {
         const userCategories = await loadUserCategories(admin, userId, txType)
         const allUserCategories = await loadUserCategories(admin, userId, null)
-        const targetLower = requestedCategory.toLowerCase()
-        const matched =
-          userCategories.find((c) => c.name.toLowerCase() === targetLower) ??
-          allUserCategories.find((c) => c.name.toLowerCase() === targetLower)
+        const matched = findCategoryByName(userCategories, allUserCategories, requestedCategory)
 
         if (matched) {
           updates.category_id = matched.id
           updates.category_name = matched.name
           updates.is_reviewed = true
+          // Пользователь подтвердил категорию — она больше не «предложенная ИИ».
+          updates.ai_suggested_category = false
           if (newComment && matched.name.toLowerCase() !== 'прочее') {
             await learnCategoryRule(admin, userId, txType, newComment, matched.id)
           }
@@ -756,6 +1434,7 @@ Deno.serve(async (req) => {
           updates.category_id = learned.id
           updates.category_name = learned.name
           updates.is_reviewed = true
+          updates.ai_suggested_category = false
         }
       }
 
@@ -795,79 +1474,170 @@ Deno.serve(async (req) => {
     const userCategories = await loadUserCategories(admin, userId, payload.type)
     const allUserCategories = await loadUserCategories(admin, userId, null)
 
-    const findCategoryByName = (name: string) => {
-      const target = name.trim().toLowerCase()
-      return (
-        userCategories.find((c) => c.name.toLowerCase() === target) ??
-        allUserCategories.find((c) => c.name.toLowerCase() === target) ??
-        null
+    const isAutoSource = AUTO_SOURCES.has(payload.source)
+    let isReviewed = false
+    let aiAttemptedMerchant: string | null = null
+
+    if (payload.source === 'apple_wallet') {
+      const resolution = await resolveAppleWalletCategory(
+        admin,
+        userId,
+        payload,
+        explicitCategoryName,
+        userCategories,
+        allUserCategories,
+      )
+      payload.category_id = resolution.categoryId
+      payload.category_name = resolution.categoryName
+      payload.ai_suggested_category = resolution.aiSuggested
+      if (resolution.aiAttempted) {
+        aiAttemptedMerchant = payload.merchant_name
+      }
+      // Пользователь ещё не подтвердил, что это была за покупка.
+      isReviewed = false
+    } else {
+      let isResolved = false
+
+      if (explicitCategoryName) {
+        const matched = findCategoryByName(userCategories, allUserCategories, explicitCategoryName)
+        if (matched) {
+          payload.category_id = matched.id
+          payload.category_name = matched.name
+          isResolved = true
+          if (payload.comment && matched.name.toLowerCase() !== 'прочее') {
+            await learnCategoryRule(admin, userId, payload.type, payload.comment, matched.id)
+          }
+        }
+      }
+
+      if (!isResolved) {
+        const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
+        if (learnedCategory && learnedCategory.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+          payload.category_id = learnedCategory.id
+          payload.category_name = learnedCategory.name
+          isResolved = true
+        }
+      }
+
+      if (!isResolved && keywordCategory) {
+        const matchedKeywordCat = findCategoryByName(
+          userCategories,
+          allUserCategories,
+          keywordCategory,
+        )
+        if (matchedKeywordCat) {
+          payload.category_id = matchedKeywordCat.id
+          payload.category_name = matchedKeywordCat.name
+          isResolved = true
+        }
+      }
+
+      // bank_push: если банк явно передал merchant, пробуем правила/ключевые слова по нему.
+      if (!isResolved && payload.source === 'bank_push' && payload.merchant_name) {
+        const merchantRule = await findRuleCategory(
+          admin,
+          userId,
+          payload.type,
+          payload.merchant_name,
+        )
+        if (merchantRule && merchantRule.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+          payload.category_id = merchantRule.id
+          payload.category_name = merchantRule.name
+          isResolved = true
+        } else {
+          const merchantKeyword = detectCategoryByKeywords(
+            payload.merchant_name.toLowerCase(),
+            payload.type,
+          )
+          if (merchantKeyword) {
+            const matchedKeywordCat = findCategoryByName(
+              userCategories,
+              allUserCategories,
+              merchantKeyword,
+            )
+            if (matchedKeywordCat) {
+              payload.category_id = matchedKeywordCat.id
+              payload.category_name = matchedKeywordCat.name
+              isResolved = true
+            }
+          }
+        }
+      }
+
+      if (!isResolved) {
+        const unsortedCat =
+          findCategoryByName(userCategories, allUserCategories, 'Не разобрано') ??
+          findCategoryByName(userCategories, allUserCategories, 'Прочее')
+        if (unsortedCat) {
+          payload.category_id = unsortedCat.id
+          payload.category_name = unsortedCat.name
+        } else {
+          payload.category_id = null
+          payload.category_name = 'Не разобрано'
+        }
+      }
+
+      payload.ai_suggested_category = false
+      isReviewed = isResolved
+    }
+
+    let merged = false
+    let transaction: Record<string, unknown>
+
+    if (isAutoSource) {
+      const outcome =
+        (await claimTransactionViaRpc(admin, userId, payload, isReviewed)) ??
+        (await claimTransactionFallback(admin, userId, payload, isReviewed))
+      merged = outcome.merged
+      transaction = outcome.transaction
+    } else {
+      const { data, error } = await admin
+        .from('transactions')
+        .insert({
+          user_id: userId,
+          ...payload,
+          is_reviewed: isReviewed,
+        })
+        .select('*')
+        .single()
+
+      if (error) {
+        throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
+      }
+
+      transaction = data as Record<string, unknown>
+    }
+
+    if (merged) {
+      const finalized = await finalizeMergedTransaction(
+        admin,
+        userId,
+        transaction,
+        payload,
+        userCategories,
+        allUserCategories,
+        aiAttemptedMerchant,
+      )
+      // При склейке push не отправляем.
+      return json(
+        {
+          merged: true,
+          transaction_id: finalized.id ?? transaction.id,
+          transaction: finalized,
+        },
+        200,
       )
     }
 
-    let isResolved = false
-
-    if (explicitCategoryName) {
-      const matched = findCategoryByName(explicitCategoryName)
-      if (matched) {
-        payload.category_id = matched.id
-        payload.category_name = matched.name
-        isResolved = true
-        if (payload.comment && matched.name.toLowerCase() !== 'прочее') {
-          await learnCategoryRule(admin, userId, payload.type, payload.comment, matched.id)
-        }
-      }
-    }
-
-    if (!isResolved) {
-      const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
-      if (learnedCategory && learnedCategory.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
-        payload.category_id = learnedCategory.id
-        payload.category_name = learnedCategory.name
-        isResolved = true
-      }
-    }
-
-    if (!isResolved && keywordCategory) {
-      const matchedKeywordCat = findCategoryByName(keywordCategory)
-      if (matchedKeywordCat) {
-        payload.category_id = matchedKeywordCat.id
-        payload.category_name = matchedKeywordCat.name
-        isResolved = true
-      }
-    }
-
-    if (!isResolved) {
-      const unsortedCat = findCategoryByName('Не разобрано') ?? findCategoryByName('Прочее')
-      if (unsortedCat) {
-        payload.category_id = unsortedCat.id
-        payload.category_name = unsortedCat.name
-      } else {
-        payload.category_id = null
-        payload.category_name = 'Не разобрано'
-      }
-    }
-
-    const { data, error } = await admin
-      .from('transactions')
-      .insert({
-        user_id: userId,
-        ...payload,
-        is_reviewed: isResolved,
-      })
-      .select('*')
-      .single()
-
-    if (error) {
-      throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
-    }
+    await maybeSendPush(admin, userId, transaction, payload)
 
     const response: Record<string, unknown> = {
-      transaction: data,
-      transaction_id: data.id,
+      transaction,
+      transaction_id: transaction.id,
       category_names: buildSelectableNames(userCategories),
     }
 
-    if (optionalString(body.raw_text, 'raw_text')) {
+    if (payload.raw_text) {
       response.parsed = {
         type: payload.type,
         amount: payload.amount,

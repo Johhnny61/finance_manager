@@ -11,6 +11,7 @@ import {
   Inbox,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   CategoryBreakdown,
   CategoryBreakdownSkeleton,
@@ -105,6 +106,8 @@ export function HomePage() {
   const [customFrom, setCustomFrom] = useState(monthStartKey)
   const [customTo, setCustomTo] = useState(todayKey)
   const [selected, setSelected] = useState<Transaction | null>(null)
+  const [reviewFocus, setReviewFocus] = useState<'note' | 'category' | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
   const [adding, setAdding] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [categoriesOpen, setCategoriesOpen] = useState(false)
@@ -128,6 +131,22 @@ export function HomePage() {
   const { transactions } = useTransactionJournal()
   const remote = isSupabaseConfigured()
   const demo = !remote
+
+  const reviewTxId = searchParams.get('review_tx')
+  const focusParam = searchParams.get('focus')
+
+  useEffect(() => {
+    if (!reviewTxId) {
+      return
+    }
+    const target = transactions.find((transaction) => transaction.id === reviewTxId)
+    if (!target) {
+      return
+    }
+    setSelected(target)
+    setReviewFocus(focusParam === 'note' || focusParam === 'category' ? focusParam : null)
+    setSearchParams({}, { replace: true })
+  }, [focusParam, reviewTxId, setSearchParams, transactions])
 
   useEffect(() => {
     if (summary) {
@@ -199,14 +218,21 @@ export function HomePage() {
   )
 
   const goToNextUnreviewed = () => {
+    setReviewFocus(null)
     setSelected(nextUnreviewed[0] ?? null)
   }
 
   const startReview = () => {
     const first = unreviewed[0]
     if (first) {
+      setReviewFocus(null)
       setSelected(first)
     }
+  }
+
+  const closeEditSheet = () => {
+    setSelected(null)
+    setReviewFocus(null)
   }
 
   const rangeTransactions = useMemo(() => {
@@ -254,6 +280,7 @@ export function HomePage() {
 
   const selectFromDrilldown = (transaction: Transaction) => {
     setDrilldownOpen(false)
+    setReviewFocus(null)
     setSelected(transaction)
   }
 
@@ -457,9 +484,10 @@ export function HomePage() {
         transaction={selected}
         categories={categories}
         nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
-        onClose={() => setSelected(null)}
+        onClose={closeEditSheet}
         onNext={goToNextUnreviewed}
         onCategoryCreated={addCategory}
+        focusField={reviewFocus}
       />
       <AddTransactionSheet
         open={adding}

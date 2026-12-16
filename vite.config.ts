@@ -19,7 +19,11 @@ export default defineConfig({
         'icon-maskable-512.png',
         'logo.png',
         'elqr-logo.png',
+        'push-handler.js',
       ],
+      workbox: {
+        importScripts: ['push-handler.js'],
+      },
       manifest: {
         name: 'Мои финансы',
         short_name: 'Мои финансы',

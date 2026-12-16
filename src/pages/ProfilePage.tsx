@@ -3,20 +3,47 @@
  * - ProfilePage — профиль и локальные настройки безопасности
  */
 
-import { ChevronRight, LogOut, Smartphone, Wallet } from 'lucide-react'
+import { Building2, ChevronRight, LogOut, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SecuritySettings } from '@/modules/lock'
-import { MbankOnboardingSheet } from '@/modules/mbank'
+import { OnboardingWizard } from '@/modules/onboarding'
 import { BalanceSheet } from '@/modules/profile'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { formatKgsPlain } from '@/shared/lib/formatters'
-import type { DbProfile } from '@/shared/model/database'
+import type { DbBankId, DbProfile } from '@/shared/model/database'
 import { Button } from '@/shared/ui/Button'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { SkeletonText } from '@/shared/ui/Skeleton'
+
+const BANK_LABELS: Record<DbBankId, string> = {
+  mbank: 'MBANK',
+  bakai: 'Bakai Bank',
+  optima: 'Optima Bank',
+  demir: 'DemirBank',
+  kicb: 'KICB',
+  other: 'Другой банк',
+}
+
+function describeBanks(profile: DbProfile | null): string {
+  if (!profile) {
+    return 'Телефон, банки и шаблоны шорткатов iOS'
+  }
+
+  const parts = [`Основной: ${BANK_LABELS[profile.primary_bank]}`]
+  if (profile.enabled_features.bank_push) {
+    parts.push('Пуши банков')
+  }
+  if (profile.enabled_features.apple_wallet) {
+    parts.push('Apple Wallet')
+  }
+  if (!profile.enabled_features.bank_push && !profile.enabled_features.apple_wallet) {
+    parts.push('Модули выключены')
+  }
+  return parts.join(' · ')
+}
 
 /** Экран профиля с защитой приложения и автозаписью банковских операций. */
 export function ProfilePage() {
@@ -26,7 +53,7 @@ export function ProfilePage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [mbankOpen, setMbankOpen] = useState(false)
+  const [banksOpen, setBanksOpen] = useState(false)
   const [balanceOpen, setBalanceOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
 
@@ -73,6 +100,7 @@ export function ProfilePage() {
 
   const displayName = profile?.first_name?.trim() || profile?.username?.trim() || 'Telegram'
   const username = profile?.username?.trim()
+  const bankSummary = describeBanks(profile)
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
@@ -139,17 +167,18 @@ export function ProfilePage() {
       {remote ? (
         <button
           type="button"
-          onClick={() => setMbankOpen(true)}
-          className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97]"
+          disabled={loading || !profile}
+          onClick={() => setBanksOpen(true)}
+          className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
-            <Smartphone size={20} />
+            <Building2 size={20} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">Подключить банк</span>
-            <span className="mt-0.5 block text-[12px] text-zinc-500">
-              MBANK, Bakai Bank, OptimaBank — автозапись операций
+            <span className="block text-[15px] font-semibold">
+              Настроить банки и шорткаты
             </span>
+            <span className="mt-0.5 block text-[12px] text-zinc-500">{bankSummary}</span>
           </span>
           <ChevronRight size={18} className="shrink-0 text-zinc-500" />
         </button>
@@ -178,17 +207,12 @@ export function ProfilePage() {
         </div>
       ) : null}
 
-      {remote ? (
-        <MbankOnboardingSheet
-          open={mbankOpen}
-          onClose={() => setMbankOpen(false)}
-          onGoToBalance={() => {
-            setMbankOpen(false)
-            navigate('/')
-          }}
-          onProfileChange={setProfile}
-        />
-      ) : null}
+      <OnboardingWizard
+        open={banksOpen}
+        initialProfile={profile}
+        onClose={() => setBanksOpen(false)}
+        onCompleted={(next) => setProfile(next)}
+      />
 
       <ConfirmDialog
         open={confirmSignOut}

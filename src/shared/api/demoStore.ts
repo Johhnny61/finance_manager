@@ -1,4 +1,10 @@
-import type { DbCategory, DbProfile, DbTransaction } from '@/shared/model/database'
+import type {
+  DbBankId,
+  DbCategory,
+  DbEnabledFeatures,
+  DbProfile,
+  DbTransaction,
+} from '@/shared/model/database'
 import { DEMO_CATEGORIES, DEMO_TRANSACTIONS } from './demoSeed'
 import { notifyFinanceChanges } from './financeEvents'
 
@@ -7,6 +13,33 @@ const TRANSACTIONS_KEY = 'finance.demo.transactions'
 const PROFILE_KEY = 'finance.demo.profile'
 
 export const DEMO_USER_ID = 'demo-user'
+
+const DEMO_BANK_IDS: readonly DbBankId[] = ['mbank', 'bakai', 'optima', 'demir', 'kicb', 'other']
+
+function isDemoBankId(value: unknown): value is DbBankId {
+  return typeof value === 'string' && (DEMO_BANK_IDS as readonly string[]).includes(value)
+}
+
+function normalizeDemoFeatures(value: unknown): DbEnabledFeatures {
+  const record =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+
+  return {
+    bank_push: typeof record?.bank_push === 'boolean' ? record.bank_push : true,
+    apple_wallet: typeof record?.apple_wallet === 'boolean' ? record.apple_wallet : false,
+  }
+}
+
+function normalizeDemoTrackedBanks(value: unknown): DbBankId[] {
+  if (!Array.isArray(value)) {
+    return ['mbank']
+  }
+
+  const valid = Array.from(new Set(value.filter(isDemoBankId)))
+  return valid.length > 0 ? valid : ['mbank']
+}
 
 const DEFAULT_DEMO_PROFILE: DbProfile = {
   id: 'demo-profile',
@@ -18,6 +51,11 @@ const DEFAULT_DEMO_PROFILE: DbProfile = {
   initial_balance: 0,
   initial_balance_set: false,
   hidden_category_ids: [],
+  phone: null,
+  primary_bank: 'mbank',
+  tracked_banks: ['mbank'],
+  enabled_features: { bank_push: true, apple_wallet: false },
+  onboarding_completed: true,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 }
@@ -93,6 +131,17 @@ export function getDemoProfile(): DbProfile {
       hidden_category_ids: Array.isArray(parsed.hidden_category_ids)
         ? parsed.hidden_category_ids.filter((id): id is string => typeof id === 'string')
         : [],
+      phone:
+        typeof parsed.phone === 'string' && parsed.phone.trim().length > 0
+          ? parsed.phone.trim()
+          : null,
+      primary_bank: isDemoBankId(parsed.primary_bank) ? parsed.primary_bank : 'mbank',
+      tracked_banks: normalizeDemoTrackedBanks(parsed.tracked_banks),
+      enabled_features: normalizeDemoFeatures(parsed.enabled_features),
+      onboarding_completed:
+        typeof parsed.onboarding_completed === 'boolean'
+          ? parsed.onboarding_completed
+          : DEFAULT_DEMO_PROFILE.onboarding_completed,
     }
   } catch {
     return { ...DEFAULT_DEMO_PROFILE }
