@@ -91,3 +91,88 @@ export function toDatetimeLocalValue(iso: string): string {
 export function fromDatetimeLocalValue(value: string): string {
   return new Date(value).toISOString()
 }
+
+const SHORT_MONTHS = [
+  'янв',
+  'фев',
+  'мар',
+  'апр',
+  'май',
+  'июн',
+  'июл',
+  'авг',
+  'сен',
+  'окт',
+  'ноя',
+  'дек',
+]
+
+/** Локальный ключ дня `YYYY-MM-DD` без перевода в UTC. */
+export function toLocalDateKey(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+/** Разбирает локальный ключ `YYYY-MM-DD` в дату на локальную полночь. */
+export function localDateKeyToDate(key: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key)
+  if (!match) {
+    return null
+  }
+
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(year, month - 1, day)
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null
+  }
+  return date
+}
+
+export function shiftDateKey(key: string, deltaDays: number): string {
+  const date = localDateKeyToDate(key)
+  if (!date) {
+    return key
+  }
+  date.setDate(date.getDate() + deltaDays)
+  return toLocalDateKey(date)
+}
+
+export function formatDateLabel(key: string): string {
+  const date = localDateKeyToDate(key)
+  if (!date) {
+    return key
+  }
+  return `${date.getDate()} ${SHORT_MONTHS[date.getMonth()] ?? ''} ${date.getFullYear()}`
+}
+
+export function formatPeriodRangeLabel(fromKey: string, toKey: string): string {
+  const from = localDateKeyToDate(fromKey)
+  const to = localDateKeyToDate(toKey)
+  if (!from || !to) {
+    return fromKey === toKey ? fromKey : `${fromKey} — ${toKey}`
+  }
+  if (fromKey === toKey) {
+    return formatDateLabel(fromKey)
+  }
+
+  const fromMonth = SHORT_MONTHS[from.getMonth()] ?? ''
+  const toMonth = SHORT_MONTHS[to.getMonth()] ?? ''
+
+  if (from.getFullYear() === to.getFullYear()) {
+    if (from.getMonth() === to.getMonth()) {
+      return `${from.getDate()}–${to.getDate()} ${toMonth} ${to.getFullYear()}`
+    }
+    return `${from.getDate()} ${fromMonth} — ${to.getDate()} ${toMonth} ${to.getFullYear()}`
+  }
+
+  return `${from.getDate()} ${fromMonth} ${from.getFullYear()} — ${to.getDate()} ${toMonth} ${to.getFullYear()}`
+}

@@ -10,9 +10,10 @@ interface TransactionRowProps {
 }
 
 export function TransactionRow({ transaction, category, onClick }: TransactionRowProps) {
+  const fallbackName = transaction.category_name?.trim()
   const title =
     category?.name ??
-    transaction.category_name ??
+    (fallbackName ? fallbackName : undefined) ??
     (transaction.is_reviewed ? 'Без категории' : 'Не разобрано')
   const time = new Date(transaction.occurred_at).toLocaleTimeString('ru-KG', {
     hour: '2-digit',

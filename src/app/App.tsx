@@ -1,16 +1,25 @@
 /**
  * Карта файла:
  * - App — маршруты, проверка сессии, realtime и локальный AppLockGuard
+ * - TabLayout — общий layout вкладок с парящим нижним навбаром
  */
 
 import { useEffect } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router-dom'
 import { AppLockGuard } from '@/modules/lock'
-import { HomePage, LoginPage, ProfilePage } from '@/pages'
+import { HistoryPage, HomePage, LoginPage, ProfilePage, QrSplitPage, SavingsPage } from '@/pages'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { subscribeToFinanceRealtime } from '@/shared/api/financeRealtime'
 import { useAuthSession } from '@/shared/api/useAuthSession'
+import { BottomNavbar } from '@/shared/ui/BottomNavbar'
 import { LoadingScreen } from '@/shared/ui/LoadingScreen'
 
 /** Корневой компонент: сессия, данные + экран блокировки поверх всех страниц. */
@@ -84,10 +93,31 @@ function AuthGate({ loading, authenticated }: AuthGateProps) {
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
+      <Route element={<TabLayout />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/qr" element={<QrSplitPage />} />
+        <Route path="/savings" element={<SavingsPage />} />
+      </Route>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+  )
+}
+
+/** Layout вкладок: страница + навбар; при смене вкладки возвращаем скролл наверх. */
+function TabLayout() {
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  return (
+    <>
+      <Outlet />
+      <BottomNavbar />
+    </>
   )
 }

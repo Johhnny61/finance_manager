@@ -2,10 +2,12 @@
  * Карта файла:
  * - QuickAddFab — раскрывающаяся кнопка «+» (Speed Dial) на главном экране
  * - Действия: голосовой ввод (сверху) и ручное добавление (слева)
+ * - Расположена выше нижнего навбара, тактильный отклик на открытие/выбор
  */
 
 import { Mic, PenLine, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { triggerHaptic } from '@/lib/haptics'
 import { cn } from '@/shared/lib/cn'
 
 interface QuickAddFabProps {
@@ -34,7 +36,18 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
+  const close = () => {
+    triggerHaptic('light')
+    setOpen(false)
+  }
+
+  const toggle = () => {
+    triggerHaptic('light')
+    setOpen((current) => !current)
+  }
+
   const select = (action: () => void) => {
+    triggerHaptic('medium')
     setOpen(false)
     action()
   }
@@ -46,7 +59,7 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
         aria-label="Закрыть меню добавления"
         aria-hidden={!open}
         tabIndex={open ? 0 : -1}
-        onClick={() => setOpen(false)}
+        onClick={close}
         className={cn(
           'fixed inset-0 z-40 bg-black/50 transition-opacity',
           open ? 'opacity-100 backdrop-blur-[2px]' : 'pointer-events-none opacity-0',
@@ -57,10 +70,11 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
         }}
       />
 
-      <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-5 z-50 h-14 w-14">
+      <div className="fixed right-4 bottom-[calc(6rem_+_env(safe-area-inset-bottom))] z-50 h-14 w-14">
         <button
           type="button"
           aria-label="Добавить голосом"
+          aria-hidden={!open}
           tabIndex={open ? 0 : -1}
           onClick={() => select(onVoice)}
           className={cn(
@@ -77,7 +91,7 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
           }}
         >
           <Mic size={22} strokeWidth={2.2} />
-          <span className="pointer-events-none absolute right-full top-1/2 mr-3 -translate-y-1/2 whitespace-nowrap rounded-full bg-zinc-700 px-3 py-1.5 text-[12px] font-semibold text-white shadow-lg ring-1 ring-white/10">
+          <span className="pointer-events-none absolute right-full top-1/2 mr-3 -translate-y-1/2 whitespace-nowrap rounded-full bg-zinc-800/95 px-3 py-1.5 text-[12px] font-semibold text-white shadow-lg ring-1 ring-white/10 backdrop-blur-sm">
             Голосом
           </span>
         </button>
@@ -85,6 +99,7 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
         <button
           type="button"
           aria-label="Добавить вручную"
+          aria-hidden={!open}
           tabIndex={open ? 0 : -1}
           onClick={() => select(onManual)}
           className={cn(
@@ -101,7 +116,7 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
           }}
         >
           <PenLine size={22} strokeWidth={2.2} />
-          <span className="pointer-events-none absolute right-full top-1/2 mr-3 -translate-y-1/2 whitespace-nowrap rounded-full bg-zinc-700 px-3 py-1.5 text-[12px] font-semibold text-white shadow-lg ring-1 ring-white/10">
+          <span className="pointer-events-none absolute right-full top-1/2 mr-3 -translate-y-1/2 whitespace-nowrap rounded-full bg-zinc-800/95 px-3 py-1.5 text-[12px] font-semibold text-white shadow-lg ring-1 ring-white/10 backdrop-blur-sm">
             Вручную
           </span>
         </button>
@@ -110,7 +125,7 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
           type="button"
           aria-label={open ? 'Закрыть меню добавления' : 'Добавить операцию'}
           aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
+          onClick={toggle}
           className={cn(
             'absolute inset-0 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-xl transition-transform active:scale-95',
             open && 'rotate-45',

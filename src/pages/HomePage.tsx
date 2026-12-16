@@ -1,20 +1,25 @@
 /**
  * Карта файла:
- * - HomePage — сводка месяца, выписка за период, детализация по типу, лента операций
+ * - HomePage — главный экран: текущий баланс, выбор периода, сводка приходов/расходов,
+ *   интерактивный разбор расходов по категориям и быстрый доступ к неразобранным операциям
  */
 
-import { CalendarRange, Search, Smartphone, User, X } from 'lucide-react'
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  CalendarDays,
+  Inbox,
+  Smartphone,
+  User,
+} from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  CategoryBars,
-  CategoryBarsSkeleton,
-  MonthSwitcher,
-  StatementSheet,
-  SummaryCards,
-  SummaryCardsSkeleton,
-  TypeBreakdownSheet,
-  useMonthlySummary,
+  CategoryBreakdown,
+  CategoryBreakdownSkeleton,
+  PeriodTransactionsSheet,
+  usePeriodSummary,
+  type CategoryShare,
 } from '@/modules/analytics'
 import { useCategories } from '@/modules/categories'
 import { MbankOnboardingSheet } from '@/modules/mbank'
@@ -24,20 +29,46 @@ import {
   QuickAddFab,
   QuickInputSheet,
   TransactionEditSheet,
-  TransactionFilters,
-  TransactionList,
-  TransactionListSkeleton,
   transactionService,
-  useTransactions,
+  useTransactionJournal,
   type Transaction,
-  type TransactionFilter,
 } from '@/modules/transactions'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { useAuthSession } from '@/shared/api/useAuthSession'
+import { cn } from '@/shared/lib/cn'
+import {
+  formatKgsPlain,
+  formatPeriodRangeLabel,
+  shiftDateKey,
+  toDateKey,
+  toLocalDateKey,
+} from '@/shared/lib/formatters'
+import { useBalanceVisibility } from '@/shared/lib/useBalanceVisibility'
 import type { MoneyKind } from '@/shared/model/database'
+import { Amount } from '@/shared/ui/Amount'
+import { BalanceEyeButton, balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { IconButton } from '@/shared/ui/IconButton'
+import { SegmentedControl } from '@/shared/ui/SegmentedControl'
+import { SkeletonText } from '@/shared/ui/Skeleton'
+
+type PeriodMode = 'month' | 'week' | 'range'
+
+interface PeriodRange {
+  from: string
+  to: string
+}
+
+type Drilldown =
+  | { kind: 'category'; key: string; name: string }
+  | { kind: 'flow'; flow: MoneyKind }
+
+const PERIOD_OPTIONS: ReadonlyArray<{ value: PeriodMode; label: string }> = [
+  { value: 'month', label: 'Текущий месяц' },
+  { value: 'week', label: 'Неделя' },
+  { value: 'range', label: 'Произвольный диапазон' },
+]
 
 function mbankSeenKey(userId: string): string {
   return `finance.mbank-onboarding-seen:${userId}`
@@ -58,34 +89,80 @@ function markMbankOnboardingSeen(userId: string): void {
   }
 }
 
+function categoryShareKey(item: CategoryShare): string {
+  if (item.category_id) {
+    return item.category_id
+  }
+  return `name:${item.category_name.trim() || 'Без категории'}`
+}
+
+function transactionCategoryKey(transaction: Transaction): string {
+  if (transaction.category_id) {
+    return transaction.category_id
+  }
+  return `name:${(transaction.category_name ?? '').trim() || 'Без категории'}`
+}
+
+function PeriodTotalsSkeleton() {
+  return (
+    <div className="grid grid-cols-2 gap-3" role="status" aria-label="Загрузка сводки за период">
+      {[0, 1].map((index) => (
+        <div key={index} className="rounded-3xl bg-zinc-900 p-4">
+          <p className="text-[13px] font-medium text-zinc-500">
+            <SkeletonText sample={index === 0 ? 'Приходы' : 'Расходы'} />
+          </p>
+          <span className="mt-2 block text-[22px] font-semibold text-zinc-100">
+            <SkeletonText sample="99 999 сом" />
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function HomePage() {
   const navigate = useNavigate()
   const { session } = useAuthSession()
-  const today = useMemo(() => new Date(), [])
-  const [year, setYear] = useState(today.getFullYear())
-  const [month, setMonth] = useState(today.getMonth() + 1)
-  const [filter, setFilter] = useState<TransactionFilter>('all')
-  const [search, setSearch] = useState('')
+  const { hidden, toggle } = useBalanceVisibility()
+  const todayKey = useMemo(() => toLocalDateKey(new Date()), [])
+  const monthStartKey = useMemo(() => `${todayKey.slice(0, 8)}01`, [todayKey])
+  const weekStartKey = useMemo(() => shiftDateKey(todayKey, -6), [todayKey])
+
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('month')
+  const [customFrom, setCustomFrom] = useState(monthStartKey)
+  const [customTo, setCustomTo] = useState(todayKey)
   const [selected, setSelected] = useState<Transaction | null>(null)
   const [adding, setAdding] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [mbankOpen, setMbankOpen] = useState(false)
-  const [statementOpen, setStatementOpen] = useState(false)
-  const [breakdownType, setBreakdownType] = useState<MoneyKind | null>(null)
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [pendingMbank, setPendingMbank] = useState(false)
+  const [drilldown, setDrilldown] = useState<Drilldown | null>(null)
+  const [drilldownOpen, setDrilldownOpen] = useState(false)
+  const [balance, setBalance] = useState<number | null>(null)
 
-  const { summary, loading: summaryLoading } = useMonthlySummary(year, month)
+  const range = useMemo<PeriodRange>(() => {
+    if (periodMode === 'week') {
+      return { from: weekStartKey, to: todayKey }
+    }
+    if (periodMode === 'range') {
+      return { from: customFrom, to: customTo }
+    }
+    return { from: monthStartKey, to: todayKey }
+  }, [customFrom, customTo, monthStartKey, periodMode, todayKey, weekStartKey])
+
+  const { summary, loading: summaryLoading } = usePeriodSummary(range.from, range.to)
   const { categories, addCategory } = useCategories()
-  const { transactions, loading } = useTransactions({ year, month, filter })
-  const { transactions: unreviewedTransactions } = useTransactions({
-    year,
-    month,
-    filter: 'unreviewed',
-  })
+  const { transactions } = useTransactionJournal()
   const remote = isSupabaseConfigured()
   const demo = !remote
   const userId = session?.user.id ?? null
+
+  useEffect(() => {
+    if (summary) {
+      setBalance(summary.balance)
+    }
+  }, [summary])
 
   useEffect(() => {
     if (!selected) {
@@ -163,55 +240,105 @@ export function HomePage() {
     setMbankOpen(true)
   }
 
-  const categoryNames = useMemo(
-    () => new Map(categories.map((category) => [category.id, category.name])),
-    [categories],
+  const unreviewed = useMemo(
+    () => transactions.filter((transaction) => !transaction.is_reviewed),
+    [transactions],
   )
-
-  const filteredTransactions = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    if (!query) {
-      return transactions
-    }
-
-    return transactions.filter((transaction) => {
-      const categoryName =
-        (transaction.category_id ? categoryNames.get(transaction.category_id) : undefined) ??
-        transaction.category_name ??
-        ''
-
-      return (
-        transaction.comment.toLowerCase().includes(query) ||
-        categoryName.toLowerCase().includes(query)
-      )
-    })
-  }, [categoryNames, search, transactions])
-
+  const unreviewedTotal = useMemo(
+    () => unreviewed.reduce((sum, transaction) => sum + transaction.amount, 0),
+    [unreviewed],
+  )
   const nextUnreviewed = useMemo(
-    () => unreviewedTransactions.filter((transaction) => transaction.id !== selected?.id),
-    [selected?.id, unreviewedTransactions],
+    () => unreviewed.filter((transaction) => transaction.id !== selected?.id),
+    [selected?.id, unreviewed],
   )
 
   const goToNextUnreviewed = () => {
-    const next = nextUnreviewed[0] ?? null
-    setSelected(next)
+    setSelected(nextUnreviewed[0] ?? null)
   }
 
-  const openAddManually = () => {
-    setAdding(true)
+  const startReview = () => {
+    const first = unreviewed[0]
+    if (first) {
+      setSelected(first)
+    }
   }
 
-  const openAddByVoice = () => {
-    setQuickOpen(true)
+  const rangeTransactions = useMemo(() => {
+    const { from, to } = range
+    return transactions.filter((transaction) => {
+      const key = toDateKey(transaction.occurred_at)
+      return key >= from && key <= to
+    })
+  }, [range, transactions])
+
+  const drilldownTransactions = useMemo(() => {
+    if (!drilldown) {
+      return []
+    }
+    if (drilldown.kind === 'flow') {
+      return rangeTransactions.filter((transaction) => transaction.kind === drilldown.flow)
+    }
+    return rangeTransactions.filter(
+      (transaction) =>
+        transaction.kind === 'expense' &&
+        transactionCategoryKey(transaction) === drilldown.key,
+    )
+  }, [drilldown, rangeTransactions])
+
+  const openCategory = (item: CategoryShare) => {
+    if (item.amount <= 0) {
+      return
+    }
+    setDrilldown({
+      kind: 'category',
+      key: categoryShareKey(item),
+      name: item.category_name,
+    })
+    setDrilldownOpen(true)
   }
 
-  const closeAdd = () => {
-    setAdding(false)
+  const openFlow = (flow: MoneyKind) => {
+    setDrilldown({ kind: 'flow', flow })
+    setDrilldownOpen(true)
+  }
+
+  const closeDrilldown = () => {
+    setDrilldownOpen(false)
+  }
+
+  const selectFromDrilldown = (transaction: Transaction) => {
+    setDrilldownOpen(false)
+    setSelected(transaction)
+  }
+
+  const drilldownTitle = drilldown
+    ? drilldown.kind === 'category'
+      ? drilldown.name
+      : drilldown.flow === 'income'
+        ? 'Приходы'
+        : 'Расходы'
+    : ''
+
+  const changeCustomFrom = (value: string) => {
+    if (!value) {
+      return
+    }
+    setCustomFrom(value)
+    setCustomTo((current) => (value > current ? value : current))
+  }
+
+  const changeCustomTo = (value: string) => {
+    if (!value) {
+      return
+    }
+    setCustomTo(value)
+    setCustomFrom((current) => (value < current ? value : current))
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg bg-black px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="mb-6 flex items-end justify-between gap-3">
+    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
+      <header className="mb-5 flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-zinc-500">Личный бюджет</p>
           <h1 className="truncate whitespace-nowrap text-[26px] font-bold tracking-tight min-[380px]:text-[32px]">
@@ -235,106 +362,174 @@ export function HomePage() {
         </div>
       </header>
 
-      <MonthSwitcher
-        year={year}
-        month={month}
-        onChange={(nextYear, nextMonth) => {
-          setYear(nextYear)
-          setMonth(nextMonth)
-        }}
-        action={
+      <section className="rounded-3xl bg-zinc-900 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-medium text-zinc-500">Текущий баланс</p>
+            {balance === null && summaryLoading ? (
+              <span className="mt-2 block text-[34px] font-bold leading-none">
+                <SkeletonText sample="999 999 сом" />
+              </span>
+            ) : (
+              <span className={cn('mt-2 block', balanceMaskClass(hidden))}>
+                <Amount
+                  value={balance ?? 0}
+                  kind={(balance ?? 0) >= 0 ? 'income' : 'expense'}
+                  size="xl"
+                />
+              </span>
+            )}
+          </div>
+          <BalanceEyeButton hidden={hidden} onToggle={toggle} />
+        </div>
+      </section>
+
+      {unreviewed.length > 0 ? (
+        <section className="mt-4 flex items-center gap-3 rounded-3xl bg-amber-400/10 p-4 ring-1 ring-amber-400/20">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300">
+            <Inbox size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-semibold text-amber-100">
+              Не разобрано: {unreviewed.length}
+            </p>
+            <p className="truncate text-[12px] text-amber-200/70">
+              На сумму {formatKgsPlain(unreviewedTotal)}
+            </p>
+          </div>
           <button
             type="button"
-            aria-label="Выписка за период"
-            onClick={() => setStatementOpen(true)}
-            className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-zinc-900 px-2.5 text-[13px] font-semibold text-zinc-200 transition-transform duration-150 active:scale-[0.97]"
+            onClick={startReview}
+            className="h-9 shrink-0 rounded-full bg-amber-300 px-3.5 text-[13px] font-semibold text-black transition-transform duration-150 active:scale-[0.97]"
           >
-            <CalendarRange size={14} className="text-zinc-400" />
-            Период
+            Разобрать
           </button>
-        }
-      />
+        </section>
+      ) : null}
 
-      <div className="mt-5 space-y-3">
-        {summaryLoading || !summary ? (
-          <>
-            <SummaryCardsSkeleton />
-            <CategoryBarsSkeleton />
-          </>
-        ) : (
-          <FadeIn key={`${year}-${month}`} className="space-y-3">
-            <SummaryCards summary={summary} onSelectType={setBreakdownType} />
-            <CategoryBars summary={summary} />
-          </FadeIn>
-        )}
-      </div>
+      <section className="mt-5">
+        <SegmentedControl
+          value={periodMode}
+          options={PERIOD_OPTIONS}
+          onChange={setPeriodMode}
+          compact
+        />
 
-      <div className="mt-8 mb-4">
-        <h2 className="mb-3 text-[20px] font-semibold">Операции</h2>
-        <TransactionFilters value={filter} onChange={setFilter} />
-        <div className="relative mt-3">
-          <Search
-            size={16}
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Поиск по комментарию или категории"
-            className="h-11 w-full rounded-2xl bg-zinc-900 pl-10 pr-10 text-[16px] text-white outline-none placeholder:text-zinc-600"
-          />
-          {search ? (
-            <button
-              type="button"
-              aria-label="Очистить поиск"
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-zinc-800 text-zinc-400 transition-transform duration-150 active:scale-[0.97]"
-            >
-              <X size={14} />
-            </button>
-          ) : null}
+        {periodMode === 'range' ? (
+          <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-3xl bg-zinc-900 p-3">
+            <label className="block min-w-0">
+              <span className="mb-1.5 block px-1 text-[12px] font-medium text-zinc-500">С</span>
+              <span className="block min-w-0 overflow-hidden rounded-2xl bg-zinc-800">
+                <input
+                  type="date"
+                  value={customFrom}
+                  onChange={(event) => changeCustomFrom(event.target.value)}
+                  aria-label="Дата с"
+                  className="box-border h-11 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[14px] tabular-nums text-white outline-none"
+                  style={{ colorScheme: 'dark' }}
+                />
+              </span>
+            </label>
+            <label className="block min-w-0">
+              <span className="mb-1.5 block px-1 text-[12px] font-medium text-zinc-500">По</span>
+              <span className="block min-w-0 overflow-hidden rounded-2xl bg-zinc-800">
+                <input
+                  type="date"
+                  value={customTo}
+                  onChange={(event) => changeCustomTo(event.target.value)}
+                  aria-label="Дата по"
+                  className="box-border h-11 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[14px] tabular-nums text-white outline-none"
+                  style={{ colorScheme: 'dark' }}
+                />
+              </span>
+            </label>
+          </div>
+        ) : null}
+
+        <div className="mt-2 flex items-center gap-1.5 px-1 text-[12px] text-zinc-500">
+          <CalendarDays size={13} className="shrink-0" />
+          <span className="truncate">{formatPeriodRangeLabel(range.from, range.to)}</span>
         </div>
-      </div>
+      </section>
 
-      <div className="pb-28">
-        {loading ? (
-          <TransactionListSkeleton />
-        ) : (
-          <FadeIn key={`${year}-${month}-${filter}`}>
-            <TransactionList
-              transactions={filteredTransactions}
-              categories={categories}
-              onSelect={setSelected}
-              emptyMessage={search.trim() ? 'По запросу ничего не найдено' : undefined}
+      <div className="mt-4 space-y-3">
+        {summaryLoading ? (
+          <>
+            <PeriodTotalsSkeleton />
+            <CategoryBreakdownSkeleton />
+          </>
+        ) : summary ? (
+          <FadeIn key={`${range.from}..${range.to}`} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => openFlow('income')}
+                className="rounded-3xl bg-zinc-900 p-4 text-left transition-transform duration-150 active:scale-[0.97]"
+              >
+                <span className="flex items-center gap-2 text-[13px] font-medium text-zinc-500">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-400/15 text-emerald-400">
+                    <ArrowDownLeft size={14} />
+                  </span>
+                  Приходы
+                </span>
+                <span className={cn('mt-2 block', balanceMaskClass(hidden))}>
+                  <Amount value={summary.income} kind="income" size="md" />
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openFlow('expense')}
+                className="rounded-3xl bg-zinc-900 p-4 text-left transition-transform duration-150 active:scale-[0.97]"
+              >
+                <span className="flex items-center gap-2 text-[13px] font-medium text-zinc-500">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-red-400/15 text-red-400">
+                    <ArrowUpRight size={14} />
+                  </span>
+                  Расходы
+                </span>
+                <span className={cn('mt-2 block', balanceMaskClass(hidden))}>
+                  <Amount value={summary.expense} kind="expense" size="md" />
+                </span>
+              </button>
+            </div>
+
+            <CategoryBreakdown
+              items={summary.byCategory}
+              total={summary.expense}
+              onSelectCategory={openCategory}
+              periodLabel={formatPeriodRangeLabel(range.from, range.to)}
             />
           </FadeIn>
+        ) : (
+          <div className="rounded-3xl bg-zinc-900 px-5 py-8 text-center text-[14px] text-zinc-500">
+            Не удалось загрузить сводку за период
+          </div>
         )}
       </div>
 
-      <QuickAddFab onManual={openAddManually} onVoice={openAddByVoice} />
+      <QuickAddFab onManual={() => setAdding(true)} onVoice={() => setQuickOpen(true)} />
 
-      <TypeBreakdownSheet
-        type={breakdownType}
-        year={year}
-        month={month}
-        summary={summary}
+      <PeriodTransactionsSheet
+        open={drilldownOpen}
+        title={drilldownTitle}
+        subtitle={formatPeriodRangeLabel(range.from, range.to)}
+        transactions={drilldownTransactions}
         categories={categories}
-        onClose={() => setBreakdownType(null)}
-        onSelectTransaction={setSelected}
+        onClose={closeDrilldown}
+        onSelectTransaction={selectFromDrilldown}
       />
-      <StatementSheet
-        open={statementOpen}
-        initialYear={year}
-        initialMonth={month}
+      <TransactionEditSheet
+        transaction={selected}
         categories={categories}
-        onClose={() => setStatementOpen(false)}
-        onSelectTransaction={setSelected}
+        nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
+        onClose={() => setSelected(null)}
+        onNext={goToNextUnreviewed}
+        onCategoryCreated={addCategory}
       />
       <AddTransactionSheet
         open={adding}
         categories={categories}
-        onClose={closeAdd}
+        onClose={() => setAdding(false)}
         onCategoryCreated={addCategory}
       />
       <QuickInputSheet
@@ -354,14 +549,6 @@ export function HomePage() {
         />
       ) : null}
       <BalanceSheet open={welcomeOpen} mode="welcome" onClose={closeWelcome} />
-      <TransactionEditSheet
-        transaction={selected}
-        categories={categories}
-        nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
-        onClose={() => setSelected(null)}
-        onNext={goToNextUnreviewed}
-        onCategoryCreated={addCategory}
-      />
     </div>
   )
 }

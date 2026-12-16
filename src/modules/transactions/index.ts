@@ -1,4 +1,5 @@
 export { transactionService } from './api/transactionService'
+export { useTransactionJournal } from './api/useTransactionJournal'
 export { useTransactions } from './api/useTransactions'
 export { parseTransactions, parseTransactionsLocally } from './api/parseTransactions'
 export type { ParsedTransaction } from './model/parsedTransaction'

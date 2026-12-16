@@ -2,6 +2,7 @@ export interface CategoryShare {
   category_id: string | null
   category_name: string
   color: string
+  icon?: string
   amount: number
   share: number
 }
@@ -13,6 +14,17 @@ export interface MonthlySummary {
   month: number
   income: number
   expense: number
+  balance: number
+  byCategory: CategoryShare[]
+  byIncomeCategory: CategoryShare[]
+}
+
+export interface PeriodSummary {
+  from: string
+  to: string
+  income: number
+  expense: number
+  /** Текущий баланс по всем операциям (не зависит от выбранного периода). */
   balance: number
   byCategory: CategoryShare[]
   byIncomeCategory: CategoryShare[]

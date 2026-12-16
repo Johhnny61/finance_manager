@@ -1,5 +1,6 @@
+import { useMemo } from 'react'
 import type { Category } from '@/modules/categories'
-import { formatDayHeading, formatWeekday, toDateKey } from '@/shared/lib/formatters'
+import { formatDayHeading, formatKgsPlain, formatWeekday, toDateKey } from '@/shared/lib/formatters'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
 import type { Transaction } from '../model/types'
 import { TransactionRow } from './TransactionRow'
@@ -11,17 +12,28 @@ interface TransactionListProps {
   emptyMessage?: string
 }
 
+interface TransactionDayGroup {
+  key: string
+  items: Transaction[]
+  expense: number
+}
+
 export function TransactionListSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="Загрузка операций">
       {[0, 1].map((group) => (
         <section key={group}>
-          <div className="mb-1 flex items-baseline justify-between px-1">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wide text-zinc-500">
-              <SkeletonText sample="Сегодня" />
-            </h3>
+          <div className="mb-1 flex items-baseline justify-between gap-3 px-1">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h3 className="text-[13px] font-semibold text-zinc-500">
+                <SkeletonText sample="Сегодня" />
+              </h3>
+              <span className="text-[12px] text-zinc-600">
+                <SkeletonText sample="пн" />
+              </span>
+            </div>
             <span className="text-[12px] text-zinc-600">
-              <SkeletonText sample="Понедельник" />
+              <SkeletonText sample="−2 500 сом" />
             </span>
           </div>
           <div className="rounded-3xl bg-zinc-900 px-3">
@@ -44,17 +56,29 @@ export function TransactionListSkeleton() {
   )
 }
 
-function groupByDay(transactions: Transaction[]): Array<{ key: string; items: Transaction[] }> {
+function groupByDay(transactions: Transaction[]): TransactionDayGroup[] {
+  const sorted = transactions.toSorted(
+    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime(),
+  )
   const groups = new Map<string, Transaction[]>()
 
-  for (const transaction of transactions) {
+  for (const transaction of sorted) {
     const key = toDateKey(transaction.occurred_at)
     const current = groups.get(key) ?? []
     current.push(transaction)
     groups.set(key, current)
   }
 
-  return [...groups.entries()].map(([key, items]) => ({ key, items }))
+  return [...groups.entries()]
+    .map(([key, items]) => ({
+      key,
+      items,
+      expense: items.reduce(
+        (sum, transaction) => sum + (transaction.kind === 'expense' ? transaction.amount : 0),
+        0,
+      ),
+    }))
+    .toSorted((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0))
 }
 
 export function TransactionList({
@@ -63,8 +87,11 @@ export function TransactionList({
   onSelect,
   emptyMessage,
 }: TransactionListProps) {
-  const categoryMap = new Map(categories.map((category) => [category.id, category]))
-  const groups = groupByDay(transactions)
+  const categoryMap = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
+  )
+  const groups = useMemo(() => groupByDay(transactions), [transactions])
 
   if (transactions.length === 0) {
     return (
@@ -84,11 +111,20 @@ export function TransactionList({
 
         return (
           <section key={group.key}>
-            <div className="mb-1 flex items-baseline justify-between px-1">
-              <h3 className="text-[13px] font-semibold uppercase tracking-wide text-zinc-500">
-                {formatDayHeading(first.occurred_at)}
-              </h3>
-              <span className="text-[12px] text-zinc-600">{formatWeekday(first.occurred_at)}</span>
+            <div className="mb-1 flex items-baseline justify-between gap-3 px-1">
+              <div className="flex min-w-0 items-baseline gap-2">
+                <h3 className="min-w-0 truncate text-[13px] font-semibold text-zinc-500">
+                  {formatDayHeading(first.occurred_at)}
+                </h3>
+                <span className="shrink-0 text-[12px] text-zinc-600">
+                  {formatWeekday(first.occurred_at)}
+                </span>
+              </div>
+              {group.expense > 0 ? (
+                <span className="shrink-0 text-[12px] font-medium tabular-nums text-zinc-500">
+                  −{formatKgsPlain(group.expense)}
+                </span>
+              ) : null}
             </div>
             <div className="rounded-3xl bg-zinc-900 px-3">
               {group.items.map((transaction, index) => (

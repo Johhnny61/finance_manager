@@ -1,7 +1,22 @@
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
-import { inMonth } from '@/shared/lib/formatters'
+import { inMonth, toDateKey } from '@/shared/lib/formatters'
 import type { DbCategory, DbTransaction, MoneyKind } from '@/shared/model/database'
-import type { CategoryShare, MonthlySummary } from '../model/types'
+import type { CategoryShare, MonthlySummary, PeriodSummary } from '../model/types'
+
+const UNCATEGORIZED_COLOR = '#71717a'
+const UNCATEGORIZED_ICON = 'circle-ellipsis'
+
+function normalizedCategoryName(value: string | null | undefined): string {
+  const trimmed = (value ?? '').trim()
+  return trimmed || 'Без категории'
+}
+
+function categoryShareKey(row: DbTransaction): string {
+  if (row.category_id) {
+    return row.category_id
+  }
+  return `name:${normalizedCategoryName(row.category_name)}`
+}
 
 function buildCategoryShares(
   rows: DbTransaction[],
@@ -9,7 +24,10 @@ function buildCategoryShares(
   kind: MoneyKind,
   total: number,
 ): CategoryShare[] {
-  const categoryName = new Map(categories.map((category) => [category.id, category]))
+  const categoryById = new Map(categories.map((category) => [category.id, category]))
+  const categoryByName = new Map(
+    categories.map((category) => [category.name.trim().toLowerCase(), category]),
+  )
   const buckets = new Map<string, CategoryShare>()
 
   for (const row of rows) {
@@ -17,13 +35,16 @@ function buildCategoryShares(
       continue
     }
 
-    const key = row.category_id ?? row.category_name ?? 'uncategorized'
-    const category = row.category_id ? categoryName.get(row.category_id) : undefined
-    const rawName = category?.name ?? row.category_name ?? ''
+    const key = categoryShareKey(row)
+    const rawName = normalizedCategoryName(row.category_name)
+    const category =
+      (row.category_id ? categoryById.get(row.category_id) : undefined) ??
+      (row.category_name ? categoryByName.get(rawName.toLowerCase()) : undefined)
     const current = buckets.get(key) ?? {
       category_id: row.category_id,
-      category_name: rawName.trim() || 'Без категории',
-      color: category?.color ?? '#71717a',
+      category_name: category?.name ?? rawName,
+      color: category?.color ?? UNCATEGORIZED_COLOR,
+      icon: category?.icon ?? UNCATEGORIZED_ICON,
       amount: 0,
       share: 0,
     }
@@ -48,6 +69,36 @@ function toMonthIndex(iso: string | null | undefined): number | null {
     return null
   }
   return date.getFullYear() * 12 + date.getMonth()
+}
+
+function isInLocalDayRange(iso: string, fromKey: string, toKey: string): boolean {
+  const key = toDateKey(iso)
+  return key >= fromKey && key <= toKey
+}
+
+function toPeriodSummary(
+  rows: DbTransaction[],
+  categories: DbCategory[],
+  from: string,
+  to: string,
+): PeriodSummary {
+  const periodRows = rows.filter((row) => isInLocalDayRange(row.occurred_at, from, to))
+  const income = periodRows
+    .filter((row) => row.kind === 'income')
+    .reduce((sum, row) => sum + row.amount, 0)
+  const expense = periodRows
+    .filter((row) => row.kind === 'expense')
+    .reduce((sum, row) => sum + row.amount, 0)
+
+  return {
+    from,
+    to,
+    income,
+    expense,
+    balance: 0,
+    byCategory: buildCategoryShares(periodRows, categories, 'expense', expense),
+    byIncomeCategory: buildCategoryShares(periodRows, categories, 'income', income),
+  }
 }
 
 export const analyticsService = {
@@ -105,6 +156,34 @@ export const analyticsService = {
       balance: initialBalance + incomeToMonthEnd - expenseToMonthEnd,
       byCategory: buildCategoryShares(monthRows, categories, 'expense', expense),
       byIncomeCategory: buildCategoryShares(monthRows, categories, 'income', income),
+    }
+  },
+
+  async getPeriodSummary({ from, to }: { from: string; to: string }): Promise<PeriodSummary> {
+    const adapter = getFinanceAdapter()
+    const [transactions, categories, profile] = await Promise.all([
+      adapter.listTransactions(),
+      adapter.listCategories(),
+      adapter.getProfile().catch(() => null),
+    ])
+
+    const normalizedFrom = from <= to ? from : to
+    const normalizedTo = from <= to ? to : from
+    const summary = toPeriodSummary(transactions, categories, normalizedFrom, normalizedTo)
+
+    let totalIncome = 0
+    let totalExpense = 0
+    for (const row of transactions) {
+      if (row.kind === 'income') {
+        totalIncome += row.amount
+      } else {
+        totalExpense += row.amount
+      }
+    }
+
+    return {
+      ...summary,
+      balance: (profile?.initial_balance ?? 0) + totalIncome - totalExpense,
     }
   },
 }
