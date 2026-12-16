@@ -1,52 +1,35 @@
 /**
  * Карта файла:
- * - ProfilePage — профиль и локальные настройки безопасности
+ * - ProfilePage — профиль, токен для интеграций и локальные настройки безопасности
  */
 
-import { Building2, ChevronRight, LogOut, Smartphone, Wallet } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, ChevronRight, Copy, KeyRound, LogOut, Wallet } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SecuritySettings } from '@/modules/lock'
-import { OnboardingWizard, ShortcutInstallGuide } from '@/modules/onboarding'
+import { OnboardingWizard } from '@/modules/onboarding'
 import { BalanceSheet } from '@/modules/profile'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { copyText } from '@/shared/lib/clipboard'
 import { formatKgsPlain } from '@/shared/lib/formatters'
-import type { DbBankId, DbProfile } from '@/shared/model/database'
+import type { DbProfile } from '@/shared/model/database'
 import { Button } from '@/shared/ui/Button'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { SkeletonText } from '@/shared/ui/Skeleton'
 
-const BANK_LABELS: Record<DbBankId, string> = {
-  mbank: 'MBANK',
-  bakai: 'Bakai Bank',
-  optima: 'Optima Bank',
-  demir: 'DemirBank',
-  kicb: 'KICB',
-  simbank: 'Simbank (Simba)',
-  other: 'Другой банк',
+function maskToken(token: string): string {
+  if (!token) {
+    return '—'
+  }
+  if (token.length <= 8) {
+    return '••••••••'
+  }
+  return `${token.slice(0, 4)}••••••••${token.slice(-4)}`
 }
 
-function describeBanks(profile: DbProfile | null): string {
-  if (!profile) {
-    return 'Телефон, банки и шаблоны шорткатов iOS'
-  }
-
-  const parts = [`Основной: ${BANK_LABELS[profile.primary_bank]}`]
-  if (profile.enabled_features.bank_push) {
-    parts.push('Пуши банков')
-  }
-  if (profile.enabled_features.apple_wallet) {
-    parts.push('Apple Wallet')
-  }
-  if (!profile.enabled_features.bank_push && !profile.enabled_features.apple_wallet) {
-    parts.push('Модули выключены')
-  }
-  return parts.join(' · ')
-}
-
-/** Экран профиля с защитой приложения и автозаписью банковских операций. */
+/** Экран профиля с защитой приложения и токеном для банковских интеграций. */
 export function ProfilePage() {
   const navigate = useNavigate()
   const remote = isSupabaseConfigured()
@@ -54,9 +37,20 @@ export function ProfilePage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [tokenMessage, setTokenMessage] = useState('')
+  const [copiedToken, setCopiedToken] = useState(false)
   const [banksOpen, setBanksOpen] = useState(false)
   const [balanceOpen, setBalanceOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -83,6 +77,30 @@ export function ProfilePage() {
     }
   }, [remote])
 
+  const handleCopyToken = async () => {
+    const token = profile?.ingest_token ?? ''
+    if (!token) {
+      setTokenMessage('Токен ещё не загружен. Обновите экран и попробуйте снова.')
+      return
+    }
+
+    const copied = await copyText(token)
+    if (!copied) {
+      setTokenMessage('Не удалось скопировать токен. Попробуйте ещё раз.')
+      return
+    }
+
+    setTokenMessage('')
+    setCopiedToken(true)
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedToken(false)
+      copyTimerRef.current = null
+    }, 2200)
+  }
+
   const signOut = async () => {
     setBusy(true)
     setMessage('')
@@ -101,7 +119,7 @@ export function ProfilePage() {
 
   const displayName = profile?.first_name?.trim() || profile?.username?.trim() || 'Telegram'
   const username = profile?.username?.trim()
-  const bankSummary = describeBanks(profile)
+  const maskedToken = maskToken(profile?.ingest_token ?? '')
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
@@ -166,44 +184,44 @@ export function ProfilePage() {
       </button>
 
       {remote ? (
-        <button
-          type="button"
-          disabled={loading || !profile}
-          onClick={() => setBanksOpen(true)}
-          className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
-            <Building2 size={20} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">
-              Настроить банки и шорткаты
+        <section className="mb-6 rounded-3xl bg-zinc-900 px-4 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+              <KeyRound size={20} />
             </span>
-            <span className="mt-0.5 block text-[12px] text-zinc-500">{bankSummary}</span>
-          </span>
-          <ChevronRight size={18} className="shrink-0 text-zinc-500" />
-        </button>
-      ) : null}
-
-      {remote ? (
-        <section className="mb-6 space-y-3">
-          <div className="flex items-center gap-2 px-1">
-            <Smartphone size={17} className="text-emerald-400" />
-            <h2 className="text-[16px] font-semibold">Автоучёт операций на iPhone</h2>
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-semibold">Токен для интеграций</p>
+              <p className="mt-0.5 truncate font-mono text-[12px] text-zinc-500">
+                {loading ? <SkeletonText sample="a1b2••••••••c3d4" /> : maskedToken}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loading || !profile?.ingest_token}
+              onClick={() => void handleCopyToken()}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-zinc-800 px-3 text-[12px] font-semibold text-zinc-200 transition-transform duration-150 active:scale-[0.97] disabled:opacity-40"
+            >
+              {copiedToken ? (
+                <Check size={14} className="text-emerald-400" />
+              ) : (
+                <Copy size={14} />
+              )}
+              {copiedToken ? 'Скопировано' : 'Скопировать'}
+            </button>
           </div>
-          <p className="px-1 text-[12px] leading-relaxed text-zinc-500">
-            Готовые шорткаты для банковских пушей и Apple Pay. Установка занимает пару минут.
-          </p>
-          {loading || !profile ? (
-            <p className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4 text-[12px] text-zinc-500">
-              Загружаем токен и шорткаты…
+          {tokenMessage ? (
+            <p role="alert" className="mt-2 px-1 text-[12px] leading-relaxed text-red-400">
+              {tokenMessage}
             </p>
-          ) : (
-            <ShortcutInstallGuide
-              ingestToken={profile.ingest_token}
-              trackedBanks={profile.tracked_banks}
-            />
-          )}
+          ) : null}
+          <button
+            type="button"
+            disabled={loading || !profile}
+            onClick={() => setBanksOpen(true)}
+            className="mt-3 flex w-full items-center gap-1.5 rounded-2xl bg-zinc-800/60 px-3.5 py-2.5 text-left text-[13px] font-semibold text-zinc-200 transition-transform duration-150 active:scale-[0.98] disabled:opacity-50"
+          >
+            Настроить банки и шорткаты <span aria-hidden="true">→</span>
+          </button>
         </section>
       ) : null}
 

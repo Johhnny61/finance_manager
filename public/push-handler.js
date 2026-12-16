@@ -71,6 +71,10 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
 
   const data = event.notification.data || {}
+  const transactionId =
+    typeof data.transactionId === 'string' && data.transactionId.trim()
+      ? data.transactionId.trim()
+      : ''
   const rawUrl = typeof data.url === 'string' && data.url.trim() ? data.url : '/'
 
   let targetUrl
@@ -82,6 +86,13 @@ self.addEventListener('notificationclick', (event) => {
         : new URL('/', self.location.origin)
   } catch {
     targetUrl = new URL('/', self.location.origin)
+  }
+
+  if (transactionId) {
+    targetUrl = new URL(
+      `/?tx=${encodeURIComponent(transactionId)}`,
+      self.location.origin,
+    )
   }
 
   const targetPath = `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
@@ -109,23 +120,39 @@ self.addEventListener('notificationclick', (event) => {
             await client.focus()
           }
         } catch {
-          // фокус мог не сработать — всё равно пробуем навигацию
+          // фокус мог не сработать — всё равно пробуем открыть операцию
         }
 
-        try {
-          if ('navigate' in client) {
-            await client.navigate(targetUrl.href)
-          } else {
-            client.postMessage({ type: 'push-navigate', url: targetPath })
-          }
-        } catch {
+        let handled = false
+        if (transactionId) {
           try {
-            client.postMessage({ type: 'push-navigate', url: targetPath })
+            client.postMessage({ type: 'OPEN_TRANSACTION', transactionId })
+            handled = true
           } catch {
-            // игнорируем
+            // клиент мог быть уже закрыт — пробуем следующий или откроем новое окно
+          }
+        } else {
+          try {
+            if ('navigate' in client) {
+              await client.navigate(targetUrl.href)
+              handled = true
+            } else {
+              client.postMessage({ type: 'push-navigate', url: targetPath })
+              handled = true
+            }
+          } catch {
+            try {
+              client.postMessage({ type: 'push-navigate', url: targetPath })
+              handled = true
+            } catch {
+              // игнорируем и пробуем открыть новое окно
+            }
           }
         }
-        return
+
+        if (handled) {
+          return
+        }
       }
 
       if (self.clients.openWindow) {

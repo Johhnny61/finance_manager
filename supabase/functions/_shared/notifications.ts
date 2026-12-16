@@ -36,6 +36,21 @@ export async function sendPushNotification(
 ): Promise<void> {
   try {
     try {
+      if (payload.transactionId) {
+        const { error: deleteError } = await admin
+          .from('notifications')
+          .delete()
+          .eq('user_id', userId)
+          .eq('transaction_id', payload.transactionId)
+
+        if (deleteError) {
+          console.error(
+            'sendPushNotification: не удалось удалить старое уведомление операции',
+            deleteError.message,
+          )
+        }
+      }
+
       const { error: insertError } = await admin.from('notifications').insert({
         user_id: userId,
         title: payload.title,

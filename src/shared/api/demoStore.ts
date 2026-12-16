@@ -61,7 +61,7 @@ const DEFAULT_DEMO_PROFILE: DbProfile = {
   hidden_category_ids: [],
   phone: null,
   primary_bank: 'mbank',
-  tracked_banks: ['mbank'],
+  tracked_banks: ['mbank', 'bakai', 'optima', 'simbank'],
   enabled_features: { bank_push: true, apple_wallet: false },
   onboarding_completed: true,
   created_at: new Date().toISOString(),

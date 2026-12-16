@@ -20,6 +20,8 @@ export interface UsePushSubscriptionResult {
   toggle: (next: boolean) => Promise<void>
 }
 
+export type PushPermissionResult = 'enabled' | 'denied' | 'unsupported' | 'error'
+
 function detectPushSupport(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -28,6 +30,16 @@ function detectPushSupport(): boolean {
     'PushManager' in window &&
     'Notification' in window
   )
+}
+
+/** PWA запущено с домашнего экрана iPhone / в standalone-режиме. */
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') {
+    return false
+  }
+  const standalone =
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  return window.matchMedia('(display-mode: standalone)').matches || standalone
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -87,6 +99,83 @@ function describePushError(error: unknown): string {
     }
   }
   return 'Не удалось включить Web Push. Попробуйте ещё раз'
+}
+
+/** Регистрирует текущее устройство в push-подписках. */
+async function upsertCurrentPushSubscription(): Promise<void> {
+  const userId = await getFinanceAdapter().getCurrentUserId()
+  if (!userId) {
+    throw new Error('Требуется авторизация')
+  }
+
+  const registration = await getReadyRegistration(8000)
+  if (!registration) {
+    throw new Error('Service Worker ещё не готов. Обновите страницу и попробуйте снова')
+  }
+
+  let subscription = await registration.pushManager.getSubscription()
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+    })
+  }
+
+  const json = subscription.toJSON()
+  const endpoint = json.endpoint ?? subscription.endpoint
+  const p256dh = json.keys?.p256dh ?? bufferToBase64Url(subscription.getKey('p256dh'))
+  const auth = json.keys?.auth ?? bufferToBase64Url(subscription.getKey('auth'))
+
+  if (!endpoint || !p256dh || !auth) {
+    throw new Error('Не удалось получить ключи push-подписки')
+  }
+
+  const { error: upsertError } = await getSupabaseClient()
+    .from('push_subscriptions')
+    .upsert(
+      {
+        user_id: userId,
+        endpoint,
+        p256dh,
+        auth,
+        user_agent: navigator.userAgent,
+      },
+      { onConflict: 'user_id,endpoint' },
+    )
+
+  if (upsertError) {
+    throw upsertError
+  }
+}
+
+/**
+ * Запрашивает разрешение и подписывает устройство на Web Push.
+ * Вызывать прямо из обработчика клика: Notification.requestPermission()
+ * должен выполниться до первого await, пока действует user gesture.
+ */
+export async function requestPushPermissionInGesture(): Promise<PushPermissionResult> {
+  if (!detectPushSupport() || !isSupabaseConfigured() || !VAPID_PUBLIC_KEY) {
+    return 'unsupported'
+  }
+  if (typeof Notification === 'undefined') {
+    return 'unsupported'
+  }
+
+  try {
+    let permission = Notification.permission
+    if (permission === 'default') {
+      permission = await Notification.requestPermission()
+    }
+    if (permission !== 'granted') {
+      return 'denied'
+    }
+
+    await upsertCurrentPushSubscription()
+    return 'enabled'
+  } catch (error) {
+    console.error('Не удалось включить Web Push после онбординга', error)
+    return 'error'
+  }
 }
 
 export function usePushSubscription(): UsePushSubscriptionResult {
@@ -171,51 +260,7 @@ export function usePushSubscription(): UsePushSubscriptionResult {
         return
       }
 
-      const userId = await getFinanceAdapter().getCurrentUserId()
-      if (!userId) {
-        throw new Error('Требуется авторизация')
-      }
-
-      const registration = await getReadyRegistration(8000)
-      if (!registration) {
-        throw new Error('Service Worker ещё не готов. Обновите страницу и попробуйте снова')
-      }
-
-      let subscription = await registration.pushManager.getSubscription()
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-        })
-      }
-
-      const json = subscription.toJSON()
-      const endpoint = json.endpoint ?? subscription.endpoint
-      const p256dh =
-        json.keys?.p256dh ?? bufferToBase64Url(subscription.getKey('p256dh'))
-      const auth = json.keys?.auth ?? bufferToBase64Url(subscription.getKey('auth'))
-
-      if (!endpoint || !p256dh || !auth) {
-        throw new Error('Не удалось получить ключи push-подписки')
-      }
-
-      const { error: upsertError } = await getSupabaseClient()
-        .from('push_subscriptions')
-        .upsert(
-          {
-            user_id: userId,
-            endpoint,
-            p256dh,
-            auth,
-            user_agent: navigator.userAgent,
-          },
-          { onConflict: 'user_id,endpoint' },
-        )
-
-      if (upsertError) {
-        throw upsertError
-      }
-
+      await upsertCurrentPushSubscription()
       setEnabled(true)
     } catch (enableError) {
       console.error('Не удалось включить Web Push', enableError)

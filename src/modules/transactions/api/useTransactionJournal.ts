@@ -11,7 +11,7 @@ function sortByOccurredDesc(rows: Transaction[]): Transaction[] {
 
 /**
  * Полный журнал операций (без ограничения по месяцу) с обновлением по событиям
- * финансовых изменений. Нужен для истории, баланса и разбора неразобранных.
+ * финансовых изменений. Нужен для истории, балансов по банкам и ленты операций.
  */
 export function useTransactionJournal(): {
   transactions: Transaction[]

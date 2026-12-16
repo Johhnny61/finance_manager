@@ -768,10 +768,10 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
       fallbackKeywordCategory = legacyParsed.keywordCategory
     }
     const resolvedMerchant = merchantName ?? bankParsed?.merchantName ?? null
-    const comment = limitText(optionalString(body.comment, 'comment') ?? pushText, 2000)
+    const comment = limitText(optionalString(body.comment, 'comment') ?? '', 2000)
     const keywordCategory =
       detectCategoryByKeywords(
-        `${resolvedMerchant ?? ''} ${comment}`.toLowerCase(),
+        `${resolvedMerchant ?? ''} ${pushText}`.toLowerCase(),
         type,
       ) ?? fallbackKeywordCategory
     const parsedBank = bankParsed?.bank ?? bank
@@ -814,7 +814,7 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
         currency: 'KGS',
         category_id: null,
         category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
-        comment: limitText(optionalString(body.comment, 'comment') ?? rawTextFull, 2000),
+        comment: limitText(optionalString(body.comment, 'comment') ?? '', 2000),
         source,
         merchant_name: merchantName,
         raw_text: storedRawText,
@@ -1372,7 +1372,7 @@ async function maybeSendPush(
     notification = {
       title: `${merchantName} · ${amountText} сом`,
       body: `Категория: ${categoryName}. Нажмите, чтобы вписать, что это было`,
-      url: `/?review_tx=${encodeURIComponent(transactionId)}&focus=note`,
+      url: `/?tx=${encodeURIComponent(transactionId)}`,
       transactionId,
       kind: 'apple_wallet_note',
     }
@@ -1383,7 +1383,7 @@ async function maybeSendPush(
     notification = {
       title: 'Выберите категорию',
       body: `Выберите категорию по оплате ${amountText} сом`,
-      url: `/?review_tx=${encodeURIComponent(transactionId)}&focus=category`,
+      url: `/?tx=${encodeURIComponent(transactionId)}`,
       transactionId,
       kind: 'bank_push_category',
     }
@@ -1506,6 +1506,21 @@ Deno.serve(async (req) => {
 
       if (updateError) {
         throw new HttpError(500, `Не удалось обновить операцию: ${updateError.message}`)
+      }
+
+      // Операция отредактирована/категоризирована — уведомление по ней больше не актуально.
+      const { error: notificationError } = await admin
+        .from('notifications')
+        .update({ read_at: new Date().toISOString() })
+        .eq('user_id', userId)
+        .eq('transaction_id', transactionId)
+        .is('read_at', null)
+
+      if (notificationError) {
+        console.error(
+          'ingest-transaction PATCH: не удалось отметить уведомление прочитанным',
+          notificationError.message,
+        )
       }
 
       return json({ transaction: updatedTx }, 200)

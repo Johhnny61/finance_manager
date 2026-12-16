@@ -1,6 +1,7 @@
 import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
+import { notificationService } from '@/modules/notifications'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { Amount } from '@/shared/ui/Amount'
@@ -11,9 +12,7 @@ import { transactionService } from '../api/transactionService'
 interface TransactionEditSheetProps {
   transaction: Transaction | null
   categories: Category[]
-  nextUnreviewedCount?: number
   onClose: () => void
-  onNext?: () => void
   onCategoryCreated?: (category: Category) => void
   focusField?: 'note' | 'category' | null
 }
@@ -34,12 +33,29 @@ function formatSourceLabel(source?: string): string {
   return labels[normalized.toLowerCase()] ?? normalized
 }
 
+function normalizeText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim()
+}
+
+function initialComment(transaction: Transaction): string {
+  const comment = transaction.comment?.trim() ?? ''
+  if (!comment) {
+    return ''
+  }
+  const rawText = transaction.raw_text?.trim() ?? ''
+  if (
+    rawText &&
+    (comment === rawText || normalizeText(comment) === normalizeText(rawText))
+  ) {
+    return ''
+  }
+  return transaction.comment ?? ''
+}
+
 export function TransactionEditSheet({
   transaction,
   categories,
-  nextUnreviewedCount = 0,
   onClose,
-  onNext,
   onCategoryCreated,
   focusField = null,
 }: TransactionEditSheetProps) {
@@ -58,7 +74,7 @@ export function TransactionEditSheet({
     }
     setShown(transaction)
     setCategoryId(transaction.category_id ?? null)
-    setComment(transaction.comment ?? '')
+    setComment(initialComment(transaction))
   }, [transaction])
 
   useEffect(() => {
@@ -68,6 +84,15 @@ export function TransactionEditSheet({
   }, [categories, categoryId])
 
   const activeId = transaction?.id ?? null
+
+  useEffect(() => {
+    if (!activeId) {
+      return
+    }
+    void notificationService
+      .markReadByTransaction(activeId)
+      .catch(() => undefined)
+  }, [activeId])
 
   useEffect(() => {
     if (!activeId || !focusField) {
@@ -119,7 +144,7 @@ export function TransactionEditSheet({
         .join(' · ')
     : ''
 
-  const save = async (goNext = false) => {
+  const save = async () => {
     if (!transaction) {
       return
     }
@@ -137,6 +162,10 @@ export function TransactionEditSheet({
         ai_suggested_category: false,
       })
 
+      void notificationService
+        .markReadByTransaction(transaction.id)
+        .catch(() => undefined)
+
       const categoryChanged = nextCategoryId !== (transaction.category_id ?? null)
       const commentChanged = comment.trim() !== (transaction.comment ?? '').trim()
       const shouldLearn =
@@ -151,11 +180,7 @@ export function TransactionEditSheet({
         }).catch(() => undefined)
       }
 
-      if (goNext) {
-        onNext?.()
-      } else {
-        onClose()
-      }
+      onClose()
     } finally {
       setSaving(false)
     }
@@ -212,20 +237,26 @@ export function TransactionEditSheet({
             ref={noteInputRef}
             value={comment}
             onChange={(event) => setComment(event.target.value)}
-            placeholder="Например, Глобус или кофе"
+            placeholder="Например: Обед, такси, продукты..."
             className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
           />
         </label>
 
+        {active.raw_text?.trim() ? (
+          <details className="mt-4 rounded-2xl bg-zinc-800/60 px-4 py-3">
+            <summary className="cursor-pointer select-none text-[13px] font-medium text-zinc-300">
+              Текст уведомления
+            </summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-zinc-500">
+              {active.raw_text}
+            </p>
+          </details>
+        ) : null}
+
         <div className="mt-5 space-y-2">
-          <Button onClick={() => void save(false)} disabled={saving}>
+          <Button onClick={() => void save()} disabled={saving}>
             Сохранить
           </Button>
-          {!active.is_reviewed && nextUnreviewedCount > 0 ? (
-            <Button variant="secondary" onClick={() => void save(true)} disabled={saving}>
-              Сохранить и к следующей ({nextUnreviewedCount})
-            </Button>
-          ) : null}
           <Button variant="danger" onClick={() => void remove()} disabled={saving}>
             Удалить
           </Button>

@@ -1,17 +1,12 @@
 /**
  * Карта файла:
- * - HomePage — главный экран: текущий баланс, выбор периода, сводка приходов/расходов,
- *   интерактивный разбор расходов по категориям и быстрый доступ к неразобранным операциям
+ * - HomePage — главный экран: текущий баланс, банки, выбор периода, сводка приходов/расходов,
+ *   интерактивный разбор расходов по категориям и лента последних операций.
  */
 
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  CalendarDays,
-  Inbox,
-} from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, CalendarDays, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   CategoryBreakdown,
   CategoryBreakdownSkeleton,
@@ -23,25 +18,28 @@ import { CategoriesSheet, useCategories } from '@/modules/categories'
 import { BalanceSheet } from '@/modules/profile'
 import {
   AddTransactionSheet,
+  BankCards,
   QuickAddFab,
   QuickInputSheet,
   TransactionEditSheet,
+  TransactionList,
   transactionService,
   useTransactionJournal,
   type Transaction,
 } from '@/modules/transactions'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { cn } from '@/shared/lib/cn'
 import {
-  formatKgsPlain,
   formatPeriodRangeLabel,
   shiftDateKey,
   toDateKey,
   toLocalDateKey,
 } from '@/shared/lib/formatters'
 import { useBalanceVisibility } from '@/shared/lib/useBalanceVisibility'
-import type { MoneyKind } from '@/shared/model/database'
+import { sortBanks } from '@/shared/model/banks'
+import type { DbBankId, MoneyKind } from '@/shared/model/database'
 import { Amount } from '@/shared/ui/Amount'
 import { BalanceEyeButton, balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
 import { FadeIn } from '@/shared/ui/FadeIn'
@@ -115,6 +113,8 @@ export function HomePage() {
   const [drilldown, setDrilldown] = useState<Drilldown | null>(null)
   const [drilldownOpen, setDrilldownOpen] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
+  const [bankFilter, setBankFilter] = useState<DbBankId | 'all'>('all')
+  const [trackedBanks, setTrackedBanks] = useState<DbBankId[]>([])
 
   const range = useMemo<PeriodRange>(() => {
     if (periodMode === 'week') {
@@ -126,27 +126,81 @@ export function HomePage() {
     return { from: monthStartKey, to: todayKey }
   }, [customFrom, customTo, monthStartKey, periodMode, todayKey, weekStartKey])
 
-  const { summary, loading: summaryLoading } = usePeriodSummary(range.from, range.to)
+  const { summary, loading: summaryLoading } = usePeriodSummary(
+    range.from,
+    range.to,
+    bankFilter,
+  )
   const { categories, addCategory } = useCategories()
-  const { transactions } = useTransactionJournal()
+  const { transactions, loading: transactionsLoading } = useTransactionJournal()
   const remote = isSupabaseConfigured()
   const demo = !remote
 
   const reviewTxId = searchParams.get('review_tx')
+  const txId = searchParams.get('tx')
   const focusParam = searchParams.get('focus')
 
   useEffect(() => {
-    if (!reviewTxId) {
+    const targetId = txId ?? reviewTxId
+    if (!targetId || transactionsLoading) {
       return
     }
-    const target = transactions.find((transaction) => transaction.id === reviewTxId)
-    if (!target) {
+
+    let cancelled = false
+
+    const openTarget = (target: Transaction) => {
+      setSelected(target)
+      if (txId) {
+        setReviewFocus(target.category_id ? null : 'category')
+      } else {
+        setReviewFocus(
+          focusParam === 'note' || focusParam === 'category' ? focusParam : null,
+        )
+      }
+      setSearchParams({}, { replace: true })
+    }
+
+    const localTarget = transactions.find(
+      (transaction) => transaction.id === targetId,
+    )
+    if (localTarget) {
+      openTarget(localTarget)
       return
     }
-    setSelected(target)
-    setReviewFocus(focusParam === 'note' || focusParam === 'category' ? focusParam : null)
-    setSearchParams({}, { replace: true })
-  }, [focusParam, reviewTxId, setSearchParams, transactions])
+
+    // Операция могла ещё не попасть в локальный журнал (например, сразу после push) —
+    // пробуем загрузить её напрямую, прежде чем потерять deep-link.
+    void (async () => {
+      try {
+        const rows = await transactionService.list()
+        if (cancelled) {
+          return
+        }
+        const freshTarget = rows.find((transaction) => transaction.id === targetId)
+        if (freshTarget) {
+          openTarget(freshTarget)
+          notifyFinanceChanges()
+          return
+        }
+        setSearchParams({}, { replace: true })
+      } catch {
+        if (!cancelled) {
+          setSearchParams({}, { replace: true })
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    focusParam,
+    reviewTxId,
+    setSearchParams,
+    transactions,
+    transactionsLoading,
+    txId,
+  ])
 
   useEffect(() => {
     if (summary) {
@@ -184,6 +238,14 @@ export function HomePage() {
           return
         }
 
+        if (profile) {
+          setTrackedBanks(
+            profile.tracked_banks.length > 0
+              ? profile.tracked_banks
+              : [profile.primary_bank],
+          )
+        }
+
         const needsInitialBalance =
           profile !== null && !profile.initial_balance_set && rows.length === 0
 
@@ -204,32 +266,6 @@ export function HomePage() {
     setWelcomeOpen(false)
   }
 
-  const unreviewed = useMemo(
-    () => transactions.filter((transaction) => !transaction.is_reviewed),
-    [transactions],
-  )
-  const unreviewedTotal = useMemo(
-    () => unreviewed.reduce((sum, transaction) => sum + transaction.amount, 0),
-    [unreviewed],
-  )
-  const nextUnreviewed = useMemo(
-    () => unreviewed.filter((transaction) => transaction.id !== selected?.id),
-    [selected?.id, unreviewed],
-  )
-
-  const goToNextUnreviewed = () => {
-    setReviewFocus(null)
-    setSelected(nextUnreviewed[0] ?? null)
-  }
-
-  const startReview = () => {
-    const first = unreviewed[0]
-    if (first) {
-      setReviewFocus(null)
-      setSelected(first)
-    }
-  }
-
   const closeEditSheet = () => {
     setSelected(null)
     setReviewFocus(null)
@@ -239,9 +275,59 @@ export function HomePage() {
     const { from, to } = range
     return transactions.filter((transaction) => {
       const key = toDateKey(transaction.occurred_at)
-      return key >= from && key <= to
+      if (key < from || key > to) {
+        return false
+      }
+      return bankFilter === 'all' || transaction.bank === bankFilter
     })
-  }, [range, transactions])
+  }, [bankFilter, range, transactions])
+
+  const bankOptions = useMemo(() => {
+    if (trackedBanks.length > 0) {
+      return sortBanks(trackedBanks)
+    }
+    const fromTransactions = transactions
+      .map((transaction) => transaction.bank)
+      .filter((bank): bank is DbBankId => Boolean(bank))
+    return sortBanks(Array.from(new Set(fromTransactions)))
+  }, [trackedBanks, transactions])
+
+  const bankBalances = useMemo(() => {
+    const result = new Map<DbBankId, number | null>()
+    for (const transaction of transactions) {
+      if (!transaction.bank || result.has(transaction.bank)) {
+        continue
+      }
+      if (
+        typeof transaction.balance === 'number' &&
+        Number.isFinite(transaction.balance)
+      ) {
+        result.set(transaction.bank, transaction.balance)
+      }
+    }
+    return result
+  }, [transactions])
+
+  const recentTransactions = useMemo(
+    () => rangeTransactions.slice(0, 10),
+    [rangeTransactions],
+  )
+
+  const handleBankSelect = (nextBank: DbBankId | 'all') => {
+    setBankFilter((current) =>
+      nextBank !== 'all' && current === nextBank ? 'all' : nextBank,
+    )
+  }
+
+  const selectTransaction = (transaction: Transaction) => {
+    setReviewFocus(null)
+    setSelected(transaction)
+  }
+
+  const selectCategory = (transaction: Transaction) => {
+    setReviewFocus('category')
+    setSelected(transaction)
+  }
 
   const drilldownTransactions = useMemo(() => {
     if (!drilldown) {
@@ -345,27 +431,15 @@ export function HomePage() {
         </div>
       </section>
 
-      {unreviewed.length > 0 ? (
-        <section className="mt-4 flex items-center gap-3 rounded-3xl bg-amber-400/10 p-4 ring-1 ring-amber-400/20">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300">
-            <Inbox size={18} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-semibold text-amber-100">
-              Не разобрано: {unreviewed.length}
-            </p>
-            <p className="truncate text-[12px] text-amber-200/70">
-              На сумму {formatKgsPlain(unreviewedTotal)}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={startReview}
-            className="h-9 shrink-0 rounded-full bg-amber-300 px-3.5 text-[13px] font-semibold text-black transition-transform duration-150 active:scale-[0.97]"
-          >
-            Разобрать
-          </button>
-        </section>
+      {bankOptions.length > 0 ? (
+        <BankCards
+          banks={bankOptions}
+          active={bankFilter}
+          totalBalance={balance}
+          balances={bankBalances}
+          hidden={hidden}
+          onSelect={handleBankSelect}
+        />
       ) : null}
 
       <section className="mt-5">
@@ -420,7 +494,7 @@ export function HomePage() {
             <CategoryBreakdownSkeleton />
           </>
         ) : summary ? (
-          <FadeIn key={`${range.from}..${range.to}`} className="space-y-3">
+          <FadeIn key={`${range.from}..${range.to}..${bankFilter}`} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -469,6 +543,34 @@ export function HomePage() {
         )}
       </div>
 
+      <section className="mt-5">
+        <div className="mb-2 flex items-center justify-between gap-3 px-1">
+          <h2 className="text-[16px] font-semibold">Операции</h2>
+          <Link
+            to="/history"
+            className="flex items-center gap-0.5 text-[13px] font-medium text-zinc-500 transition-colors duration-150 hover:text-zinc-300"
+          >
+            Вся история
+            <ChevronRight size={14} />
+          </Link>
+        </div>
+        {transactionsLoading ? (
+          <div className="h-40 rounded-3xl bg-zinc-900" />
+        ) : (
+          <TransactionList
+            transactions={recentTransactions}
+            categories={categories}
+            onSelect={selectTransaction}
+            onSelectCategory={selectCategory}
+            emptyMessage={
+              bankFilter === 'all'
+                ? 'За этот период операций нет'
+                : 'У этого банка операций за период нет'
+            }
+          />
+        )}
+      </section>
+
       <QuickAddFab onManual={() => setAdding(true)} onVoice={() => setQuickOpen(true)} />
 
       <PeriodTransactionsSheet
@@ -479,13 +581,12 @@ export function HomePage() {
         categories={categories}
         onClose={closeDrilldown}
         onSelectTransaction={selectFromDrilldown}
+        onSelectCategory={selectCategory}
       />
       <TransactionEditSheet
         transaction={selected}
         categories={categories}
-        nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
         onClose={closeEditSheet}
-        onNext={goToNextUnreviewed}
         onCategoryCreated={addCategory}
         focusField={reviewFocus}
       />

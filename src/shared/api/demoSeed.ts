@@ -64,6 +64,8 @@ export const DEMO_TRANSACTIONS: DbTransaction[] = [
     occurred_at: isoDaysAgo(2, 19, 20),
     is_reviewed: true,
     created_at: isoDaysAgo(2, 19, 20),
+    bank: 'bakai',
+    balance: 5680,
   },
   {
     id: 'tx-5',
@@ -75,6 +77,8 @@ export const DEMO_TRANSACTIONS: DbTransaction[] = [
     occurred_at: isoDaysAgo(0, 8, 45),
     is_reviewed: true,
     created_at: isoDaysAgo(0, 8, 45),
+    bank: 'optima',
+    balance: 4210,
   },
   {
     id: 'tx-6',
@@ -86,6 +90,8 @@ export const DEMO_TRANSACTIONS: DbTransaction[] = [
     occurred_at: isoDaysAgo(0, 8, 10),
     is_reviewed: true,
     created_at: isoDaysAgo(0, 8, 10),
+    bank: 'simbank',
+    balance: 1200,
   },
   {
     id: 'tx-7',
@@ -108,6 +114,8 @@ export const DEMO_TRANSACTIONS: DbTransaction[] = [
     occurred_at: isoDaysAgo(1, 21, 18),
     is_reviewed: false,
     created_at: isoDaysAgo(1, 21, 18),
+    bank: 'mbank',
+    balance: 74600,
   },
   {
     id: 'tx-9',
@@ -119,6 +127,8 @@ export const DEMO_TRANSACTIONS: DbTransaction[] = [
     occurred_at: isoDaysAgo(1, 13, 4),
     is_reviewed: false,
     created_at: isoDaysAgo(1, 13, 4),
+    bank: 'bakai',
+    balance: 5000,
   },
   {
     id: 'tx-10',

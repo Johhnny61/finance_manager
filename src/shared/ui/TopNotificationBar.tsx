@@ -4,7 +4,7 @@
  * - По нажатию открывает верхнюю выпадающую панель уведомлений и Web Push
  */
 
-import { Bell, CheckCheck, Loader2, X } from 'lucide-react'
+import { Bell, Loader2, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
@@ -59,11 +59,18 @@ export function TopNotificationBar() {
   const [open, setOpen] = useState(false)
   const mounted = usePresence(open, 300)
   const [visible, setVisible] = useState(false)
-  const [markingAll, setMarkingAll] = useState(false)
+  const [clearingAll, setClearingAll] = useState(false)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
 
-  const { notifications, unreadCount, loading, refresh, markRead, markAllRead } =
-    useNotifications()
+  const {
+    notifications,
+    unreadCount,
+    loading,
+    refresh,
+    markRead,
+    markReadByTransaction,
+    clearAll,
+  } = useNotifications()
   const push = usePushSubscription()
 
   useEffect(() => {
@@ -119,15 +126,12 @@ export function TopNotificationBar() {
     }
 
     const onServiceWorkerMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: unknown; url?: unknown } | null
-      if (!data || data.type !== 'push-navigate' || typeof data.url !== 'string') {
-        return
-      }
-      setOpen(false)
-      if (/^https?:\/\//i.test(data.url)) {
-        window.location.href = data.url
-      } else {
-        navigate(data.url.startsWith('/') ? data.url : `/${data.url}`)
+      const data = event.data as { type?: unknown } | null
+      if (
+        data &&
+        (data.type === 'OPEN_TRANSACTION' || data.type === 'push-navigate')
+      ) {
+        setOpen(false)
       }
     }
 
@@ -135,14 +139,21 @@ export function TopNotificationBar() {
     return () => {
       navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage)
     }
-  }, [navigate])
+  }, [])
 
   const handleNotificationClick = (item: AppNotification) => {
     triggerHaptic('light')
-    if (item.read_at === null) {
+    if (item.transaction_id) {
+      void markReadByTransaction(item.transaction_id)
+    } else {
       void markRead(item.id)
     }
     setOpen(false)
+
+    if (item.transaction_id) {
+      navigate(`/?tx=${encodeURIComponent(item.transaction_id)}`)
+      return
+    }
 
     const rawUrl = item.url.trim() || '/'
     if (rawUrl.startsWith('/')) {
@@ -156,15 +167,15 @@ export function TopNotificationBar() {
     navigate('/')
   }
 
-  const handleMarkAllRead = async () => {
-    if (markingAll || unreadCount === 0 || notifications.length === 0) {
+  const handleClearAll = async () => {
+    if (clearingAll || notifications.length === 0) {
       return
     }
-    setMarkingAll(true)
+    setClearingAll(true)
     try {
-      await markAllRead()
+      await clearAll()
     } finally {
-      setMarkingAll(false)
+      setClearingAll(false)
     }
   }
 
@@ -275,22 +286,20 @@ export function TopNotificationBar() {
 
                 <div className="flex shrink-0 items-center justify-between gap-2 px-5 pb-2">
                   <span className="text-[12px] text-zinc-500">
-                    {unreadCount > 0 ? `Непрочитанных: ${unreadCount}` : 'Все прочитаны'}
+                    {unreadCount > 0 ? `Новых: ${unreadCount}` : 'Нет новых'}
                   </span>
                   <button
                     type="button"
-                    onClick={() => void handleMarkAllRead()}
-                    disabled={
-                      unreadCount === 0 || notifications.length === 0 || markingAll
-                    }
+                    onClick={() => void handleClearAll()}
+                    disabled={notifications.length === 0 || clearingAll}
                     className="flex items-center gap-1.5 rounded-full bg-zinc-800 px-3 py-1.5 text-[12px] font-semibold text-zinc-200 transition-transform duration-150 active:scale-[0.97] disabled:opacity-40"
                   >
-                    {markingAll ? (
+                    {clearingAll ? (
                       <Loader2 size={13} className="animate-spin" />
                     ) : (
-                      <CheckCheck size={13} />
+                      <Trash2 size={13} />
                     )}
-                    Прочитать все
+                    Очистить все
                   </button>
                 </div>
 
@@ -314,11 +323,10 @@ export function TopNotificationBar() {
                         <Bell size={20} />
                       </span>
                       <p className="mt-3 text-[14px] font-medium text-zinc-300">
-                        Пока нет уведомлений
+                        Нет новых уведомлений
                       </p>
                       <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-zinc-500">
-                        Здесь появятся сообщения о новых операциях и подсказки, что
-                        это было
+                        Здесь появятся новые операции и подсказки, что это было
                       </p>
                     </div>
                   ) : (
@@ -328,30 +336,15 @@ export function TopNotificationBar() {
                           key={item.id}
                           type="button"
                           onClick={() => handleNotificationClick(item)}
-                          className={cn(
-                            'flex w-full items-start gap-3 rounded-2xl px-3 py-3 text-left transition-colors duration-150 active:scale-[0.99]',
-                            item.read_at === null
-                              ? 'bg-zinc-800/80 hover:bg-zinc-800'
-                              : 'bg-transparent hover:bg-zinc-800/40',
-                          )}
+                          className="flex w-full items-start gap-3 rounded-2xl bg-zinc-800/60 px-3 py-3 text-left transition-colors duration-150 hover:bg-zinc-800 active:scale-[0.99]"
                         >
                           <span
                             aria-hidden="true"
-                            className={cn(
-                              'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-                              item.read_at === null ? 'bg-red-500' : 'bg-transparent',
-                            )}
+                            className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-500"
                           />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-start justify-between gap-2">
-                              <span
-                                className={cn(
-                                  'text-[14px] leading-snug',
-                                  item.read_at === null
-                                    ? 'font-semibold text-white'
-                                    : 'font-medium text-zinc-300',
-                                )}
-                              >
+                              <span className="text-[14px] font-semibold leading-snug text-white">
                                 {item.title}
                               </span>
                               <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-zinc-500">

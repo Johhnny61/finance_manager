@@ -13,6 +13,7 @@ interface PeriodTransactionsSheetProps {
   emptyMessage?: string
   onClose: () => void
   onSelectTransaction: (transaction: Transaction) => void
+  onSelectCategory?: (transaction: Transaction) => void
 }
 
 export function PeriodTransactionsSheet(props: PeriodTransactionsSheetProps) {
@@ -34,6 +35,7 @@ function PeriodTransactionsSheetContent({
   emptyMessage,
   onClose,
   onSelectTransaction,
+  onSelectCategory,
 }: PeriodTransactionsSheetProps) {
   const total = transactions.reduce((sum, transaction) => sum + transaction.amount, 0)
 
@@ -60,6 +62,7 @@ function PeriodTransactionsSheetContent({
           transactions={transactions}
           categories={categories}
           onSelect={onSelectTransaction}
+          onSelectCategory={onSelectCategory}
           emptyMessage={emptyMessage ?? 'За выбранный период операций нет'}
         />
       </div>

@@ -1,4 +1,4 @@
-import type { MoneyKind } from '@/shared/model/database'
+import type { DbBankId, MoneyKind } from '@/shared/model/database'
 
 export type TransactionKind = MoneyKind
 
@@ -15,6 +15,8 @@ export interface Transaction {
   source?: string
   merchant_name?: string | null
   raw_text?: string | null
+  bank?: DbBankId | null
+  balance?: number | null
   ai_suggested_category?: boolean
 }
 
@@ -39,4 +41,4 @@ export interface UpdateTransactionDTO {
   ai_suggested_category?: boolean
 }
 
-export type TransactionFilter = 'all' | 'unreviewed' | 'income' | 'expense'
+export type TransactionFilter = 'all' | 'income' | 'expense'

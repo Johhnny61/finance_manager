@@ -9,6 +9,8 @@ import { MonthSwitcher } from '@/modules/analytics'
 import { useCategories } from '@/modules/categories'
 import { HistoryRangeSheet, type DateRange } from '@/modules/history'
 import {
+  BankFilters,
+  DEFAULT_BANK_FILTERS,
   TransactionEditSheet,
   TransactionFilters,
   TransactionList,
@@ -24,6 +26,7 @@ import {
   localDateKeyToDate,
   toDateKey,
 } from '@/shared/lib/formatters'
+import type { DbBankId } from '@/shared/model/database'
 import { FadeIn } from '@/shared/ui/FadeIn'
 
 export function HistoryPage() {
@@ -31,10 +34,12 @@ export function HistoryPage() {
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth() + 1)
   const [filter, setFilter] = useState<TransactionFilter>('all')
+  const [bankFilter, setBankFilter] = useState<DbBankId | 'all'>('all')
   const [search, setSearch] = useState('')
   const [rangeOpen, setRangeOpen] = useState(false)
   const [activeRange, setActiveRange] = useState<DateRange | null>(null)
   const [selected, setSelected] = useState<Transaction | null>(null)
+  const [editFocus, setEditFocus] = useState<'note' | 'category' | null>(null)
 
   const { categories, addCategory } = useCategories()
   const { transactions, loading } = useTransactionJournal()
@@ -84,13 +89,26 @@ export function HistoryPage() {
     return transactions.filter((transaction) => inMonth(transaction.occurred_at, year, month))
   }, [activeRange, month, transactions, year])
 
+  const bankOptions = useMemo(() => {
+    const extras = scopedTransactions
+      .map((transaction) => transaction.bank)
+      .filter((bank): bank is DbBankId => Boolean(bank))
+      .filter((bank) => !DEFAULT_BANK_FILTERS.includes(bank))
+    return [...DEFAULT_BANK_FILTERS, ...Array.from(new Set(extras))]
+  }, [scopedTransactions])
+
+  const bankScopedTransactions = useMemo(
+    () =>
+      bankFilter === 'all'
+        ? scopedTransactions
+        : scopedTransactions.filter((transaction) => transaction.bank === bankFilter),
+    [bankFilter, scopedTransactions],
+  )
+
   const filteredTransactions = useMemo(() => {
     const query = search.trim().toLowerCase()
 
-    return scopedTransactions.filter((transaction) => {
-      if (filter === 'unreviewed' && transaction.is_reviewed) {
-        return false
-      }
+    return bankScopedTransactions.filter((transaction) => {
       if ((filter === 'income' || filter === 'expense') && transaction.kind !== filter) {
         return false
       }
@@ -108,27 +126,26 @@ export function HistoryPage() {
         categoryName.toLowerCase().includes(query)
       )
     })
-  }, [categoryById, filter, scopedTransactions, search])
+  }, [bankScopedTransactions, categoryById, filter, search])
 
-  const visibleUnreviewed = useMemo(
-    () => filteredTransactions.filter((transaction) => !transaction.is_reviewed),
-    [filteredTransactions],
-  )
-  const nextUnreviewed = useMemo(
-    () => visibleUnreviewed.filter((transaction) => transaction.id !== selected?.id),
-    [selected?.id, visibleUnreviewed],
-  )
+  const selectTransaction = (transaction: Transaction) => {
+    setEditFocus(null)
+    setSelected(transaction)
+  }
 
-  const goToNextUnreviewed = () => {
-    setSelected(nextUnreviewed[0] ?? null)
+  const selectCategory = (transaction: Transaction) => {
+    setEditFocus('category')
+    setSelected(transaction)
   }
 
   const emptyMessage =
     search.trim() || filter !== 'all'
       ? 'По запросу ничего не найдено'
-      : activeRange
-        ? 'За выбранный период операций нет'
-        : 'Операций за этот месяц нет'
+      : bankFilter !== 'all'
+        ? 'У этого банка операций нет'
+        : activeRange
+          ? 'За выбранный период операций нет'
+          : 'Операций за этот месяц нет'
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
@@ -183,6 +200,14 @@ export function HistoryPage() {
         <TransactionFilters value={filter} onChange={setFilter} />
       </div>
 
+      <div className="mt-2.5">
+        <BankFilters
+          value={bankFilter}
+          onChange={setBankFilter}
+          banks={bankOptions}
+        />
+      </div>
+
       <div className="relative mt-3">
         <Search
           size={16}
@@ -212,12 +237,13 @@ export function HistoryPage() {
           <TransactionListSkeleton />
         ) : (
           <FadeIn
-            key={`${year}-${month}-${filter}-${activeRange?.from ?? ''}-${activeRange?.to ?? ''}`}
+            key={`${year}-${month}-${filter}-${bankFilter}-${activeRange?.from ?? ''}-${activeRange?.to ?? ''}`}
           >
             <TransactionList
               transactions={filteredTransactions}
               categories={categories}
-              onSelect={setSelected}
+              onSelect={selectTransaction}
+              onSelectCategory={selectCategory}
               emptyMessage={emptyMessage}
             />
           </FadeIn>
@@ -238,10 +264,12 @@ export function HistoryPage() {
       <TransactionEditSheet
         transaction={selected}
         categories={categories}
-        nextUnreviewedCount={selected && !selected.is_reviewed ? nextUnreviewed.length : 0}
-        onClose={() => setSelected(null)}
-        onNext={goToNextUnreviewed}
+        onClose={() => {
+          setSelected(null)
+          setEditFocus(null)
+        }}
         onCategoryCreated={addCategory}
+        focusField={editFocus}
       />
     </div>
   )

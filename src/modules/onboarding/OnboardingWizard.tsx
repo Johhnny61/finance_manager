@@ -12,10 +12,15 @@ import {
   Check,
   CircleCheck,
   LoaderCircle,
+  PenLine,
   Smartphone,
   Wallet,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import {
+  isStandalonePwa,
+  requestPushPermissionInGesture,
+} from '@/modules/notifications'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { cn } from '@/shared/lib/cn'
 import { usePresence } from '@/shared/lib/usePresence'
@@ -248,6 +253,17 @@ function OnboardingWizardContent({
   }
 
   const handleFinish = async () => {
+    if (
+      isStandalonePwa() &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'default'
+    ) {
+      // Важно: запрос разрешения стартует синхронно внутри обработчика клика,
+      // пока действует user gesture (требование iOS Safari для Web Push в PWA).
+      await requestPushPermissionInGesture().catch(() => undefined)
+    }
+
     const next = await persistProfile(buildPayload())
     if (next) {
       onClose()
@@ -543,15 +559,31 @@ function OnboardingWizardContent({
           {step === 3 ? (
             <div className="space-y-4">
               <div className="rounded-3xl bg-emerald-500/10 p-4">
-                <p className="flex items-center gap-2 text-[14px] font-semibold text-emerald-300">
-                  <CircleCheck size={17} />
-                  Осталось установить шорткаты
-                </p>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="flex items-center gap-2 text-[14px] font-semibold text-emerald-300">
+                    <CircleCheck size={17} />
+                    Шорткаты iOS — по желанию
+                  </p>
+                  <span className="shrink-0 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
+                    Опционально
+                  </span>
+                </div>
                 <p className="mt-1 text-[12px] leading-relaxed text-emerald-200/70">
-                  Скопируйте токен и установите готовые шорткаты в 1 тап, затем включите
-                  автозапуск в приложении «Команды» на iPhone.
+                  Автоучёт по желанию — можно пропускать и вносить вручную в 1 тап,
+                  либо подключить позже в настройках.
                 </p>
               </div>
+
+              <Button
+                variant="secondary"
+                disabled={saving}
+                onClick={() => void handleFinish()}
+              >
+                <span className="flex items-center justify-center gap-2">
+                  <PenLine size={16} />
+                  Пропустить, буду вносить вручную
+                </span>
+              </Button>
 
               <ShortcutInstallGuide
                 ingestToken={ingestToken}

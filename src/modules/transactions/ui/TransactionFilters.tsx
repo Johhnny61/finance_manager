@@ -5,7 +5,6 @@ const OPTIONS: ReadonlyArray<{ value: TransactionFilter; label: string }> = [
   { value: 'all', label: 'Все' },
   { value: 'expense', label: 'Расходы' },
   { value: 'income', label: 'Приходы' },
-  { value: 'unreviewed', label: 'Не разобрано' },
 ]
 
 interface TransactionFiltersProps {

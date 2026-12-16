@@ -21,6 +21,27 @@ function mapNotificationRow(row: Record<string, unknown>): AppNotification {
   }
 }
 
+/** Одна транзакция — одно уведомление: оставляем самое свежее. */
+function dedupeNotifications(items: AppNotification[]): AppNotification[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const key = item.transaction_id ?? item.id
+    if (seen.has(key)) {
+      return false
+    }
+    seen.add(key)
+    return true
+  })
+}
+
+export const NOTIFICATIONS_CHANGED_EVENT = 'finance:notifications-changed'
+
+function emitNotificationsChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT))
+  }
+}
+
 async function resolveUserId(): Promise<string | null> {
   if (!isSupabaseConfigured()) {
     return null
@@ -49,6 +70,7 @@ export const notificationService = {
         .from('notifications')
         .select('*')
         .eq('user_id', userId)
+        .is('read_at', null)
         .order('created_at', { ascending: false })
         .limit(limit),
       supabase
@@ -62,14 +84,17 @@ export const notificationService = {
       throw listResult.error
     }
 
-    const items = ((listResult.data ?? []) as Array<Record<string, unknown>>).map(
-      mapNotificationRow,
+    const items = dedupeNotifications(
+      ((listResult.data ?? []) as Array<Record<string, unknown>>).map(
+        mapNotificationRow,
+      ),
     )
-    const fallbackUnread = items.filter((item) => item.read_at === null).length
-    const unreadCount =
+    const count =
       countResult.error || typeof countResult.count !== 'number'
-        ? fallbackUnread
+        ? null
         : countResult.count
+    const unreadCount =
+      items.length < limit ? items.length : Math.max(count ?? 0, items.length)
 
     return { items, unreadCount }
   },
@@ -94,9 +119,10 @@ export const notificationService = {
     if (error) {
       throw error
     }
+    emitNotificationsChanged()
   },
 
-  async markAllRead(): Promise<void> {
+  async markReadByTransaction(transactionId: string): Promise<void> {
     if (!isSupabaseConfigured()) {
       return
     }
@@ -110,10 +136,33 @@ export const notificationService = {
       .from('notifications')
       .update({ read_at: new Date().toISOString() })
       .eq('user_id', userId)
+      .eq('transaction_id', transactionId)
       .is('read_at', null)
 
     if (error) {
       throw error
     }
+    emitNotificationsChanged()
+  },
+
+  async clearAll(): Promise<void> {
+    if (!isSupabaseConfigured()) {
+      return
+    }
+
+    const userId = await resolveUserId()
+    if (!userId) {
+      return
+    }
+
+    const { error } = await getSupabaseClient()
+      .from('notifications')
+      .delete()
+      .eq('user_id', userId)
+
+    if (error) {
+      throw error
+    }
+    emitNotificationsChanged()
   },
 }

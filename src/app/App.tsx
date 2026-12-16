@@ -12,6 +12,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
 } from 'react-router-dom'
 import { AppLockGuard } from '@/modules/lock'
 import { OnboardingWizard } from '@/modules/onboarding'
@@ -106,6 +107,7 @@ interface AppRoutesProps {
 function AppRoutes({ userId }: AppRoutesProps) {
   return (
     <>
+      <ServiceWorkerNavigation />
       <Routes>
         <Route element={<TabLayout />}>
           <Route path="/" element={<HomePage />} />
@@ -120,6 +122,52 @@ function AppRoutes({ userId }: AppRoutesProps) {
       <OnboardingGate userId={userId} />
     </>
   )
+}
+
+/** Открывает операцию из push-уведомления или из уведомления в шторке. */
+function ServiceWorkerNavigation() {
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) {
+      return
+    }
+
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: unknown
+        transactionId?: unknown
+        url?: unknown
+      } | null
+      if (!data) {
+        return
+      }
+
+      if (
+        data.type === 'OPEN_TRANSACTION' &&
+        typeof data.transactionId === 'string' &&
+        data.transactionId.trim()
+      ) {
+        navigate(`/?tx=${encodeURIComponent(data.transactionId.trim())}`)
+        return
+      }
+
+      if (data.type === 'push-navigate' && typeof data.url === 'string' && data.url) {
+        if (/^https?:\/\//i.test(data.url)) {
+          window.location.href = data.url
+        } else {
+          navigate(data.url.startsWith('/') ? data.url : `/${data.url}`)
+        }
+      }
+    }
+
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onMessage)
+    }
+  }, [navigate])
+
+  return null
 }
 
 interface OnboardingGateProps {

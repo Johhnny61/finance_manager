@@ -11,6 +11,7 @@ import {
   BANK_PUSH_SHORTCUT_URL,
 } from '@/config/shortcuts'
 import { cn } from '@/shared/lib/cn'
+import { copyText } from '@/shared/lib/clipboard'
 import type { DbBankId } from '@/shared/model/database'
 
 const BANK_LABELS: Record<DbBankId, string> = {
@@ -21,40 +22,6 @@ const BANK_LABELS: Record<DbBankId, string> = {
   demir: 'DemirBank',
   kicb: 'KICB',
   other: 'Другой банк',
-}
-
-async function copyText(text: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // Safari / WebView могут запретить Clipboard API — пробуем fallback.
-    }
-  }
-
-  if (typeof document === 'undefined') {
-    return false
-  }
-
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.setAttribute('readonly', '')
-  textarea.style.position = 'fixed'
-  textarea.style.top = '-9999px'
-  textarea.style.left = '-9999px'
-  textarea.style.opacity = '0'
-
-  try {
-    document.body.appendChild(textarea)
-    textarea.select()
-    textarea.setSelectionRange(0, textarea.value.length)
-    return document.execCommand('copy')
-  } catch {
-    return false
-  } finally {
-    textarea.remove()
-  }
 }
 
 export interface ShortcutInstallGuideProps {

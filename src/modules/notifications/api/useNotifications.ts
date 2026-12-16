@@ -4,7 +4,10 @@ import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { getSupabaseClient } from '@/shared/api/supabaseClient'
 import type { AppNotification } from '../model/types'
-import { notificationService } from './notificationService'
+import {
+  NOTIFICATIONS_CHANGED_EVENT,
+  notificationService,
+} from './notificationService'
 
 export interface UseNotificationsResult {
   notifications: AppNotification[]
@@ -12,7 +15,8 @@ export interface UseNotificationsResult {
   loading: boolean
   refresh: () => Promise<void>
   markRead: (id: string) => Promise<void>
-  markAllRead: () => Promise<void>
+  markReadByTransaction: (transactionId: string) => Promise<void>
+  clearAll: () => Promise<void>
 }
 
 export function useNotifications(): UseNotificationsResult {
@@ -68,6 +72,11 @@ export function useNotifications(): UseNotificationsResult {
       }
     }
 
+    const onNotificationsChanged = () => {
+      void refresh()
+    }
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
+
     const swContainer = 'serviceWorker' in navigator ? navigator.serviceWorker : null
     swContainer?.addEventListener('message', onServiceWorkerMessage)
 
@@ -109,6 +118,7 @@ export function useNotifications(): UseNotificationsResult {
       disposed = true
       window.removeEventListener('focus', reloadIfVisible)
       document.removeEventListener('visibilitychange', reloadIfVisible)
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onNotificationsChanged)
       swContainer?.removeEventListener('message', onServiceWorkerMessage)
       if (activeSupabase && activeChannel) {
         try {
@@ -123,13 +133,8 @@ export function useNotifications(): UseNotificationsResult {
   const markRead = useCallback(
     async (id: string) => {
       const target = notifications.find((item) => item.id === id)
-      if (target && target.read_at === null) {
-        const now = new Date().toISOString()
-        setNotifications((items) =>
-          items.map((item) =>
-            item.id === id && item.read_at === null ? { ...item, read_at: now } : item,
-          ),
-        )
+      if (target) {
+        setNotifications((items) => items.filter((item) => item.id !== id))
         setUnreadCount((count) => Math.max(0, count - 1))
       }
 
@@ -143,20 +148,42 @@ export function useNotifications(): UseNotificationsResult {
     [notifications, refresh],
   )
 
-  const markAllRead = useCallback(async () => {
-    const now = new Date().toISOString()
-    setNotifications((items) =>
-      items.map((item) => (item.read_at === null ? { ...item, read_at: now } : item)),
-    )
+  const markReadByTransaction = useCallback(
+    async (transactionId: string) => {
+      const affected = notifications.filter(
+        (item) => item.transaction_id === transactionId,
+      )
+      if (affected.length > 0) {
+        const affectedIds = new Set(affected.map((item) => item.id))
+        setNotifications((items) =>
+          items.filter((item) => !affectedIds.has(item.id)),
+        )
+        setUnreadCount((count) => Math.max(0, count - affected.length))
+      }
+
+      try {
+        await notificationService.markReadByTransaction(transactionId)
+      } catch (error) {
+        console.error('Не удалось отметить уведомление операции прочитанным', error)
+        void refresh()
+      }
+    },
+    [notifications, refresh],
+  )
+
+  const clearAll = useCallback(async () => {
+    const previous = notifications
+    setNotifications([])
     setUnreadCount(0)
 
     try {
-      await notificationService.markAllRead()
+      await notificationService.clearAll()
     } catch (error) {
-      console.error('Не удалось отметить все уведомления прочитанными', error)
+      console.error('Не удалось очистить уведомления', error)
+      setNotifications(previous)
       void refresh()
     }
-  }, [refresh])
+  }, [notifications, refresh])
 
   return {
     notifications,
@@ -164,6 +191,7 @@ export function useNotifications(): UseNotificationsResult {
     loading,
     refresh,
     markRead,
-    markAllRead,
+    markReadByTransaction,
+    clearAll,
   }
 }

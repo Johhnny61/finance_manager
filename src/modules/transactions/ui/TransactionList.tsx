@@ -9,6 +9,7 @@ interface TransactionListProps {
   transactions: Transaction[]
   categories: Category[]
   onSelect: (transaction: Transaction) => void
+  onSelectCategory?: (transaction: Transaction) => void
   emptyMessage?: string
 }
 
@@ -85,6 +86,7 @@ export function TransactionList({
   transactions,
   categories,
   onSelect,
+  onSelectCategory,
   emptyMessage,
 }: TransactionListProps) {
   const categoryMap = useMemo(
@@ -140,6 +142,9 @@ export function TransactionList({
                         : undefined
                     }
                     onClick={() => onSelect(transaction)}
+                    onSelectCategory={
+                      onSelectCategory ? () => onSelectCategory(transaction) : undefined
+                    }
                   />
                 </div>
               ))}

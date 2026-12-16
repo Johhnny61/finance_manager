@@ -1,6 +1,6 @@
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { inMonth, toDateKey } from '@/shared/lib/formatters'
-import type { DbCategory, DbTransaction, MoneyKind } from '@/shared/model/database'
+import type { DbBankId, DbCategory, DbTransaction, MoneyKind } from '@/shared/model/database'
 import type { CategoryShare, MonthlySummary, PeriodSummary } from '../model/types'
 
 const UNCATEGORIZED_COLOR = '#71717a'
@@ -159,7 +159,15 @@ export const analyticsService = {
     }
   },
 
-  async getPeriodSummary({ from, to }: { from: string; to: string }): Promise<PeriodSummary> {
+  async getPeriodSummary({
+    from,
+    to,
+    bank,
+  }: {
+    from: string
+    to: string
+    bank?: DbBankId | 'all'
+  }): Promise<PeriodSummary> {
     const adapter = getFinanceAdapter()
     const [transactions, categories, profile] = await Promise.all([
       adapter.listTransactions(),
@@ -169,7 +177,16 @@ export const analyticsService = {
 
     const normalizedFrom = from <= to ? from : to
     const normalizedTo = from <= to ? to : from
-    const summary = toPeriodSummary(transactions, categories, normalizedFrom, normalizedTo)
+    const scopedTransactions =
+      bank && bank !== 'all'
+        ? transactions.filter((row) => row.bank === bank)
+        : transactions
+    const summary = toPeriodSummary(
+      scopedTransactions,
+      categories,
+      normalizedFrom,
+      normalizedTo,
+    )
 
     let totalIncome = 0
     let totalExpense = 0

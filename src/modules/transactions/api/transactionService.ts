@@ -3,9 +3,6 @@ import { inMonth } from '@/shared/lib/formatters'
 import type { CreateTransactionDTO, Transaction, TransactionFilter, UpdateTransactionDTO } from '../model/types'
 
 function matchesFilter(row: Transaction, filter: TransactionFilter): boolean {
-  if (filter === 'unreviewed') {
-    return !row.is_reviewed
-  }
   if (filter === 'income' || filter === 'expense') {
     return row.kind === filter
   }

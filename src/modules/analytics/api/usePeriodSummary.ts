@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { subscribeFinanceChanges } from '@/shared/api/financeEvents'
+import type { DbBankId } from '@/shared/model/database'
 import type { PeriodSummary } from '../model/types'
 import { analyticsService } from './analyticsService'
 
@@ -11,11 +12,12 @@ interface PeriodSummaryState {
 export function usePeriodSummary(
   from: string,
   to: string,
+  bank: DbBankId | 'all' = 'all',
 ): {
   summary: PeriodSummary | null
   loading: boolean
 } {
-  const queryKey = `${from}..${to}`
+  const queryKey = `${from}..${to}..${bank}`
   const [state, setState] = useState<PeriodSummaryState>({ key: '', summary: null })
   const [loading, setLoading] = useState(true)
 
@@ -33,7 +35,7 @@ export function usePeriodSummary(
       }
       inFlight = true
       try {
-        const next = await analyticsService.getPeriodSummary({ from, to })
+        const next = await analyticsService.getPeriodSummary({ from, to, bank })
         if (active) {
           setState({ key: queryKey, summary: next })
           setLoading(false)
@@ -61,7 +63,7 @@ export function usePeriodSummary(
       active = false
       unsubscribe()
     }
-  }, [from, queryKey, to])
+  }, [bank, from, queryKey, to])
 
   const matches = state.key === queryKey
   return {
