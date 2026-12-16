@@ -9,6 +9,7 @@ import { cn } from '@/shared/lib/cn'
 import type { MoneyKind } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
+import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import { categoryService } from '../api/categoryService'
 import type { Category } from '../model/types'
 import { CATEGORY_ICON_CHOICES, getCategoryIcon } from './CategoryIcon'
@@ -24,6 +25,11 @@ const CATEGORY_COLORS = [
   '#ef4444',
   '#64748b',
 ] as const
+
+const KIND_OPTIONS: ReadonlyArray<{ value: MoneyKind; label: string }> = [
+  { value: 'expense', label: 'Расход' },
+  { value: 'income', label: 'Приход' },
+]
 
 interface CategoryFormSheetProps {
   open: boolean
@@ -46,6 +52,7 @@ export function CategoryFormSheet({
   const effectiveKind: MoneyKind =
     category?.kind === 'income' ? 'income' : category?.kind === 'expense' ? 'expense' : kind
   const [name, setName] = useState('')
+  const [formKind, setFormKind] = useState<MoneyKind>(kind)
   const [icon, setIcon] = useState('tag')
   const [color, setColor] = useState<string>('#3b82f6')
   const [saving, setSaving] = useState(false)
@@ -56,11 +63,14 @@ export function CategoryFormSheet({
       return
     }
     setName(category?.name ?? '')
+    setFormKind(
+      category?.kind === 'income' ? 'income' : category?.kind === 'expense' ? 'expense' : kind,
+    )
     setIcon(category?.icon ?? 'tag')
     setColor(category?.color ?? '#3b82f6')
     setError('')
     setSaving(false)
-  }, [category, open])
+  }, [category, kind, open])
 
   const save = async () => {
     const trimmed = name.trim()
@@ -81,7 +91,7 @@ export function CategoryFormSheet({
             name: trimmed,
             icon,
             color,
-            kind,
+            kind: formKind,
           })
       onSaved(saved)
       onClose()
@@ -105,21 +115,33 @@ export function CategoryFormSheet({
       zIndexClassName={zIndexClassName}
     >
       <form onSubmit={submit}>
-        <div className="mb-4 flex items-center gap-2">
-          <span
-            className={cn(
-              'rounded-full px-2.5 py-1 text-[12px] font-semibold',
-              effectiveKind === 'expense'
-                ? 'bg-red-500/10 text-red-300'
-                : 'bg-emerald-500/10 text-emerald-300',
-            )}
-          >
-            {effectiveKind === 'expense' ? 'Расход' : 'Приход'}
-          </span>
-          <span className="text-[12px] text-zinc-500">
-            {editing ? 'Изменения сразу отразятся в операциях' : 'Появится в форме операции'}
-          </span>
-        </div>
+        {editing ? (
+          <div className="mb-4 flex items-center gap-2">
+            <span
+              className={cn(
+                'rounded-full px-2.5 py-1 text-[12px] font-semibold',
+                effectiveKind === 'expense'
+                  ? 'bg-red-500/10 text-red-300'
+                  : 'bg-emerald-500/10 text-emerald-300',
+              )}
+            >
+              {effectiveKind === 'expense' ? 'Расход' : 'Приход'}
+            </span>
+            <span className="text-[12px] text-zinc-500">
+              Изменения сразу отразятся в операциях
+            </span>
+          </div>
+        ) : (
+          <div className="mb-4">
+            <SegmentedControl
+              compact
+              value={formKind}
+              options={KIND_OPTIONS}
+              onChange={setFormKind}
+            />
+            <p className="mt-2 text-[12px] text-zinc-500">Появится в форме операции</p>
+          </div>
+        )}
 
         <label className="block">
           <span className="mb-2 block text-[13px] font-medium text-zinc-500">Название</span>

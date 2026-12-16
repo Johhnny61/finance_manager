@@ -119,91 +119,105 @@ function CategoriesSheetContent({
       title="Категории"
       onClose={onClose}
       zIndexClassName={zIndexClassName}
+      maxHeight="82dvh"
+      contentClassName="flex flex-col overflow-hidden"
     >
-      <SegmentedControl value={kind} onChange={setKind} options={KIND_OPTIONS} />
+      <div className="shrink-0">
+        <SegmentedControl value={kind} onChange={setKind} options={KIND_OPTIONS} />
 
-      <p className="mt-3 text-[12px] leading-relaxed text-zinc-500">
-        Системную категорию нельзя изменить напрямую — при редактировании создаётся ваша
-        личная копия. При удалении операции переносятся в «Прочее».
-      </p>
-
-      {error ? (
-        <p role="alert" className="mt-3 rounded-2xl bg-red-500/10 px-4 py-3 text-[13px] text-red-400">
-          {error}
+        <p className="mt-3 text-[12px] leading-relaxed text-zinc-500">
+          Системную категорию нельзя изменить напрямую — при редактировании создаётся ваша
+          личная копия. При удалении операции переносятся в «Прочее».
         </p>
-      ) : null}
 
-      {loading ? (
-        <div className="mt-4 space-y-2" role="status" aria-label="Загрузка категорий">
-          {[0, 1, 2, 3].map((index) => (
-            <div
-              key={index}
-              className="flex items-center gap-3 rounded-2xl bg-zinc-800/60 px-3 py-2.5"
-            >
-              <SkeletonBlock className="h-10 w-10 shrink-0 rounded-full" />
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <SkeletonBlock className="h-4 w-1/2" />
-                <SkeletonBlock className="h-3 w-1/4" />
-              </div>
-              <SkeletonBlock className="h-8 w-8 shrink-0 rounded-full" />
-              <SkeletonBlock className="h-8 w-8 shrink-0 rounded-full" />
-            </div>
-          ))}
-        </div>
-      ) : visible.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-zinc-800/40 px-4 py-8 text-center text-[14px] text-zinc-500">
-          Категорий пока нет
-        </p>
-      ) : (
-        <div className="mt-4 space-y-2">
-          {visible.map((category) => (
-            <div
-              key={category.id}
-              className="flex items-center gap-3 rounded-2xl bg-zinc-800/60 px-3 py-2.5"
-            >
-              <CategoryIcon name={category.icon} color={category.color} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold text-zinc-100">
-                  {category.name}
-                </p>
-                <p className="mt-0.5 text-[11px] text-zinc-500">
-                  {category.user_id === null ? 'Системная' : 'Личная'}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label={`Изменить категорию ${category.name}`}
-                onClick={() => openEdit(category)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-700/70 text-zinc-200 transition-transform duration-150 active:scale-[0.97]"
-              >
-                <Pencil size={15} />
-              </button>
-              <button
-                type="button"
-                aria-label={`Удалить категорию ${category.name}`}
-                onClick={() => openDelete(category)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-400 transition-transform duration-150 active:scale-[0.97]"
-              >
-                <Trash2 size={15} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+        {error ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-2xl bg-red-500/10 px-4 py-3 text-[13px] text-red-400"
+          >
+            {error}
+          </p>
+        ) : null}
+      </div>
 
-      <Button variant="secondary" className="mt-4" onClick={openCreate}>
-        <span className="flex items-center justify-center gap-2">
-          <Plus size={17} />
-          Добавить категорию
-        </span>
-      </Button>
+      <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+        {loading ? (
+          <div className="space-y-2" role="status" aria-label="Загрузка категорий">
+            {[0, 1, 2, 3].map((index) => (
+              <div
+                key={index}
+                className="flex items-center gap-3 rounded-2xl bg-zinc-800/60 px-3 py-2.5"
+              >
+                <SkeletonBlock className="h-10 w-10 shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <SkeletonBlock className="h-4 w-1/2" />
+                  <SkeletonBlock className="h-3 w-1/4" />
+                </div>
+                <SkeletonBlock className="h-8 w-8 shrink-0 rounded-full" />
+                <SkeletonBlock className="h-8 w-8 shrink-0 rounded-full" />
+              </div>
+            ))}
+          </div>
+        ) : visible.length === 0 ? (
+          <p className="rounded-2xl bg-zinc-800/40 px-4 py-8 text-center text-[14px] text-zinc-500">
+            Категорий пока нет
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {visible.map((category) => (
+              <div
+                key={category.id}
+                className="flex items-center gap-3 rounded-2xl bg-zinc-800/60 px-3 py-2.5"
+              >
+                <CategoryIcon name={category.icon} color={category.color} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-semibold text-zinc-100">
+                    {category.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    {category.user_id === null ? 'Системная' : 'Личная'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Изменить категорию ${category.name}`}
+                  onClick={() => openEdit(category)}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-700/70 text-zinc-200 transition-transform duration-150 active:scale-[0.97]"
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Удалить категорию ${category.name}`}
+                  onClick={() => openDelete(category)}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-400 transition-transform duration-150 active:scale-[0.97]"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 pt-3">
+        <Button variant="secondary" onClick={openCreate}>
+          <span className="flex items-center justify-center gap-2">
+            <Plus size={17} />
+            Добавить категорию
+          </span>
+        </Button>
+      </div>
 
       <CategoryFormSheet
         open={formOpen}
         kind={kind}
         category={editing}
         onClose={closeForm}
-        onSaved={() => {
+        onSaved={(saved) => {
+          setKind(
+            saved.kind === 'income' ? 'income' : saved.kind === 'expense' ? 'expense' : kind,
+          )
           void refresh()
         }}
         zIndexClassName="z-[70]"

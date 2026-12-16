@@ -9,11 +9,8 @@ import {
   ArrowUpRight,
   CalendarDays,
   Inbox,
-  Smartphone,
-  User,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   CategoryBreakdown,
   CategoryBreakdownSkeleton,
@@ -21,8 +18,7 @@ import {
   usePeriodSummary,
   type CategoryShare,
 } from '@/modules/analytics'
-import { useCategories } from '@/modules/categories'
-import { MbankOnboardingSheet } from '@/modules/mbank'
+import { CategoriesSheet, useCategories } from '@/modules/categories'
 import { BalanceSheet } from '@/modules/profile'
 import {
   AddTransactionSheet,
@@ -35,7 +31,6 @@ import {
 } from '@/modules/transactions'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
-import { useAuthSession } from '@/shared/api/useAuthSession'
 import { cn } from '@/shared/lib/cn'
 import {
   formatKgsPlain,
@@ -49,7 +44,6 @@ import type { MoneyKind } from '@/shared/model/database'
 import { Amount } from '@/shared/ui/Amount'
 import { BalanceEyeButton, balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
 import { FadeIn } from '@/shared/ui/FadeIn'
-import { IconButton } from '@/shared/ui/IconButton'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import { SkeletonText } from '@/shared/ui/Skeleton'
 
@@ -69,25 +63,6 @@ const PERIOD_OPTIONS: ReadonlyArray<{ value: PeriodMode; label: string }> = [
   { value: 'week', label: 'Неделя' },
   { value: 'range', label: 'Произвольный диапазон' },
 ]
-
-function mbankSeenKey(userId: string): string {
-  return `finance.mbank-onboarding-seen:${userId}`
-}
-
-function isMbankOnboardingSeen(userId: string): boolean {
-  try {
-    return localStorage.getItem(mbankSeenKey(userId)) === '1'
-  } catch {
-    return true
-  }
-}
-
-function markMbankOnboardingSeen(userId: string): void {
-  try {
-    localStorage.setItem(mbankSeenKey(userId), '1')
-  } catch {
-  }
-}
 
 function categoryShareKey(item: CategoryShare): string {
   if (item.category_id) {
@@ -121,8 +96,6 @@ function PeriodTotalsSkeleton() {
 }
 
 export function HomePage() {
-  const navigate = useNavigate()
-  const { session } = useAuthSession()
   const { hidden, toggle } = useBalanceVisibility()
   const todayKey = useMemo(() => toLocalDateKey(new Date()), [])
   const monthStartKey = useMemo(() => `${todayKey.slice(0, 8)}01`, [todayKey])
@@ -134,9 +107,8 @@ export function HomePage() {
   const [selected, setSelected] = useState<Transaction | null>(null)
   const [adding, setAdding] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
-  const [mbankOpen, setMbankOpen] = useState(false)
+  const [categoriesOpen, setCategoriesOpen] = useState(false)
   const [welcomeOpen, setWelcomeOpen] = useState(false)
-  const [pendingMbank, setPendingMbank] = useState(false)
   const [drilldown, setDrilldown] = useState<Drilldown | null>(null)
   const [drilldownOpen, setDrilldownOpen] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
@@ -156,7 +128,6 @@ export function HomePage() {
   const { transactions } = useTransactionJournal()
   const remote = isSupabaseConfigured()
   const demo = !remote
-  const userId = session?.user.id ?? null
 
   useEffect(() => {
     if (summary) {
@@ -199,17 +170,6 @@ export function HomePage() {
 
         if (needsInitialBalance) {
           setWelcomeOpen(true)
-          if (remote && userId && !isMbankOnboardingSeen(userId)) {
-            setPendingMbank(true)
-          }
-          return
-        }
-
-        if (remote && userId && !isMbankOnboardingSeen(userId)) {
-          markMbankOnboardingSeen(userId)
-          if (rows.length === 0) {
-            setMbankOpen(true)
-          }
         }
       } catch {
         // При ошибке загрузки не блокируем главный экран
@@ -219,25 +179,10 @@ export function HomePage() {
     return () => {
       active = false
     }
-  }, [remote, userId])
-
-  const openMbank = () => {
-    if (userId) {
-      markMbankOnboardingSeen(userId)
-    }
-    setMbankOpen(true)
-  }
+  }, [])
 
   const closeWelcome = () => {
     setWelcomeOpen(false)
-    if (!pendingMbank) {
-      return
-    }
-    setPendingMbank(false)
-    if (remote && userId) {
-      markMbankOnboardingSeen(userId)
-    }
-    setMbankOpen(true)
   }
 
   const unreviewed = useMemo(
@@ -338,28 +283,17 @@ export function HomePage() {
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="mb-5 flex items-end justify-between gap-3">
+      <header className="mb-5 flex items-end justify-between gap-3 pr-12">
         <div className="min-w-0">
-          <p className="text-[13px] font-medium text-zinc-500">Личный бюджет</p>
           <h1 className="truncate whitespace-nowrap text-[26px] font-bold tracking-tight min-[380px]:text-[32px]">
             Мои финансы
           </h1>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {demo ? (
-            <span className="rounded-full bg-zinc-900 px-3 py-1 text-[12px] font-semibold text-zinc-400">
-              Demo
-            </span>
-          ) : null}
-          {remote ? (
-            <IconButton aria-label="Автозапись из банка" onClick={openMbank}>
-              <Smartphone size={18} />
-            </IconButton>
-          ) : null}
-          <IconButton aria-label="Профиль" onClick={() => navigate('/profile')}>
-            <User size={18} />
-          </IconButton>
-        </div>
+        {demo ? (
+          <span className="shrink-0 rounded-full bg-zinc-900 px-3 py-1 text-[12px] font-semibold text-zinc-400">
+            Demo
+          </span>
+        ) : null}
       </header>
 
       <section className="rounded-3xl bg-zinc-900 p-5">
@@ -497,6 +431,7 @@ export function HomePage() {
               items={summary.byCategory}
               total={summary.expense}
               onSelectCategory={openCategory}
+              onManage={() => setCategoriesOpen(true)}
               periodLabel={formatPeriodRangeLabel(range.from, range.to)}
             />
           </FadeIn>
@@ -537,17 +472,10 @@ export function HomePage() {
         categories={categories}
         onClose={() => setQuickOpen(false)}
       />
-      {remote ? (
-        <MbankOnboardingSheet
-          open={mbankOpen}
-          onClose={() => setMbankOpen(false)}
-          onGoToBalance={() => {
-            setMbankOpen(false)
-            navigate('/')
-            window.scrollTo({ top: 0, behavior: 'smooth' })
-          }}
-        />
-      ) : null}
+      <CategoriesSheet
+        open={categoriesOpen}
+        onClose={() => setCategoriesOpen(false)}
+      />
       <BalanceSheet open={welcomeOpen} mode="welcome" onClose={closeWelcome} />
     </div>
   )

@@ -1,22 +1,21 @@
 /**
  * Карта файла:
- * - ElqrCard — белая iOS-карточка с QR (H, rounded, логотип по центру), суммой и примечанием
+ * - ElqrCard — белая iOS-карточка только с QR (H, rounded, логотип по центру)
  */
 
 import QRCodeStyling from 'qr-code-styling'
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/shared/lib/cn'
-import { formatKgsPlain } from '@/shared/lib/formatters'
 import { loadElqrLogoBadge } from '../lib/logo'
 import { createElqrQrOptions } from '../lib/qrTheme'
 
 interface ElqrCardProps {
   link: string
-  amount: number
-  comment: string
 }
 
-export function ElqrCard({ link, amount, comment }: ElqrCardProps) {
+const QR_SIZE = 300
+
+export function ElqrCard({ link }: ElqrCardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const qrRef = useRef<QRCodeStyling | null>(null)
   const linkRef = useRef(link)
@@ -47,7 +46,7 @@ export function ElqrCard({ link, amount, comment }: ElqrCardProps) {
       }
 
       try {
-        const qr = new QRCodeStyling(createElqrQrOptions(linkRef.current, logo))
+        const qr = new QRCodeStyling(createElqrQrOptions(linkRef.current, logo, QR_SIZE))
         qrRef.current = qr
         target.replaceChildren()
         qr.append(target)
@@ -97,11 +96,11 @@ export function ElqrCard({ link, amount, comment }: ElqrCardProps) {
   const showPlaceholder = !ready || renderError
 
   return (
-    <div className="mx-auto w-full max-w-[360px] overflow-hidden rounded-[32px] bg-white p-5 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)]">
+    <div className="mx-auto w-full max-w-[340px] rounded-[32px] bg-white p-4 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)]">
       <div
         role="img"
         aria-label="QR-код для оплаты"
-        className="relative mx-auto aspect-square w-full max-w-[280px]"
+        className="relative mx-auto aspect-square w-full max-w-[300px]"
       >
         <div
           ref={containerRef}
@@ -116,25 +115,6 @@ export function ElqrCard({ link, amount, comment }: ElqrCardProps) {
             {renderError ? 'Не удалось нарисовать QR' : 'Собираем QR…'}
           </div>
         ) : null}
-      </div>
-
-      <div className="mt-4 text-center">
-        {amount > 0 ? (
-          <p className="text-[30px] font-bold leading-tight tracking-tight text-black">
-            {formatKgsPlain(amount)}
-          </p>
-        ) : (
-          <p className="text-[19px] font-semibold tracking-tight text-black">Свободная сумма</p>
-        )}
-        {comment ? (
-          <p className="mt-1 line-clamp-2 text-[14px] font-medium leading-snug text-zinc-500">
-            {comment}
-          </p>
-        ) : (
-          <p className="mt-1 text-[13px] text-zinc-400">
-            {amount > 0 ? 'Покажите QR плательщику' : 'Плательщик введёт сумму сам'}
-          </p>
-        )}
       </div>
     </div>
   )

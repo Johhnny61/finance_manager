@@ -133,7 +133,6 @@ export function HistoryPage() {
   return (
     <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="mb-4">
-        <p className="text-[13px] font-medium text-zinc-500">Журнал операций</p>
         <h1 className="text-[28px] font-bold tracking-tight">История</h1>
       </header>
 

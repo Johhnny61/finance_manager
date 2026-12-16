@@ -1,15 +1,14 @@
 /**
  * Карта файла:
- * - MyQrTab — вкладка «Мой QR»: дефолтный ELQR, сумма/примечание, настройки получателя,
+ * - MyQrTab — вкладка «Мой QR»: дефолтный ELQR, сумма, настройки получателя,
  *   шаринг PNG-карточки и копирование ссылки
  */
 
 import { Check, ChevronDown, Copy, LoaderCircle, Settings2, Share2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildElqrLink, ELQR_COMMENT_MAX_LENGTH } from '@/lib/elqr'
+import { buildElqrLink } from '@/lib/elqr'
 import { triggerHaptic } from '@/lib/haptics'
 import { cn } from '@/shared/lib/cn'
-import { formatKgsPlain } from '@/shared/lib/formatters'
 import { Button } from '@/shared/ui/Button'
 import { Toggle } from '@/shared/ui/Toggle'
 import { shareElqrCard } from '../lib/cardImage'
@@ -89,7 +88,6 @@ function formatDraftAmount(value: number | undefined): string {
 
 export function MyQrTab({ draft }: MyQrTabProps) {
   const [amountText, setAmountText] = useState('')
-  const [comment, setComment] = useState('')
   const [phone, setPhone] = useState(() => readStoredString(PHONE_STORAGE_KEY))
   const [hideName, setHideName] = useState(() => readStoredBoolean(HIDE_NAME_STORAGE_KEY))
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -106,7 +104,6 @@ export function MyQrTab({ draft }: MyQrTabProps) {
   const feedbackTimerRef = useRef<number | null>(null)
 
   const amount = useMemo(() => parseAmountInput(amountText), [amountText])
-  const trimmedComment = comment.trim()
 
   useEffect(() => {
     if (!draft) {
@@ -116,11 +113,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
       return
     }
     draftKeyRef.current = draft.key
-    if (draft.key === 0 && draft.amount === undefined && !draft.comment) {
-      return
-    }
     setAmountText(formatDraftAmount(draft.amount))
-    setComment(draft.comment ?? '')
   }, [draft])
 
   useEffect(() => {
@@ -148,7 +141,6 @@ export function MyQrTab({ draft }: MyQrTabProps) {
       try {
         const result = await buildElqrLink({
           amount,
-          comment: trimmedComment,
           merchantPhone: phone || undefined,
           stripMerchantName: hideName,
         })
@@ -170,7 +162,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
     return () => {
       cancelled = true
     }
-  }, [amount, trimmedComment, phone, hideName])
+  }, [amount, phone, hideName])
 
   useEffect(() => {
     return () => {
@@ -225,11 +217,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
     setSharing(true)
     setFeedback(null)
     try {
-      const result = await shareElqrCard({
-        link,
-        amount: amount > 0 ? amount : undefined,
-        comment: trimmedComment || undefined,
-      })
+      const result = await shareElqrCard({ link })
       if (result === 'cancelled') {
         return
       }
@@ -245,29 +233,15 @@ export function MyQrTab({ draft }: MyQrTabProps) {
     }
   }
 
-  const statusText = buildError
-    ? buildError
-    : link
-      ? `${
-          amount > 0
-            ? `QR на ${formatKgsPlain(amount)}`
-            : 'QR на свободную сумму — плательщик введёт сумму сам'
-        }${trimmedComment ? ` · «${trimmedComment}»` : ''}`
-      : 'Собираем QR…'
-
   return (
     <div className="space-y-4">
       <div>
-        <ElqrCard link={link} amount={amount} comment={trimmedComment} />
-        <p
-          aria-live="polite"
-          className={cn(
-            'mt-3 text-center text-[13px] leading-relaxed',
-            buildError ? 'text-red-400' : 'text-zinc-500',
-          )}
-        >
-          {statusText}
-        </p>
+        <ElqrCard link={link} />
+        {buildError ? (
+          <p aria-live="polite" className="mt-3 text-center text-[13px] leading-relaxed text-red-400">
+            {buildError}
+          </p>
+        ) : null}
       </div>
 
       <section className="rounded-3xl border border-zinc-900 bg-zinc-900/60 p-4">
@@ -291,23 +265,6 @@ export function MyQrTab({ draft }: MyQrTabProps) {
         <p className="mt-1 text-[12px] text-zinc-600">
           Оставьте пустым для свободной суммы
         </p>
-      </section>
-
-      <section className="rounded-3xl border border-zinc-900 bg-zinc-900/60 p-4">
-        <label htmlFor="elqr-comment" className="text-[13px] font-medium text-zinc-500">
-          Примечание
-        </label>
-        <input
-          id="elqr-comment"
-          type="text"
-          autoComplete="off"
-          enterKeyHint="done"
-          maxLength={ELQR_COMMENT_MAX_LENGTH}
-          placeholder="Например, За обед"
-          value={comment}
-          onChange={(event) => setComment(event.target.value)}
-          className="mt-1 h-10 w-full bg-transparent text-[17px] text-white outline-none placeholder:text-zinc-600"
-        />
       </section>
 
       <div className="space-y-2">

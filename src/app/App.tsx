@@ -21,6 +21,7 @@ import { subscribeToFinanceRealtime } from '@/shared/api/financeRealtime'
 import { useAuthSession } from '@/shared/api/useAuthSession'
 import { BottomNavbar } from '@/shared/ui/BottomNavbar'
 import { LoadingScreen } from '@/shared/ui/LoadingScreen'
+import { NotificationsBell } from '@/shared/ui/NotificationsBell'
 
 /** Корневой компонент: сессия, данные + экран блокировки поверх всех страниц. */
 export function App() {
@@ -98,9 +99,9 @@ function AppRoutes() {
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/qr" element={<QrSplitPage />} />
         <Route path="/savings" element={<SavingsPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
       </Route>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/profile" element={<ProfilePage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
@@ -116,7 +117,10 @@ function TabLayout() {
 
   return (
     <>
-      <Outlet />
+      <div key={pathname} className="tab-page-transition">
+        <Outlet />
+      </div>
+      <NotificationsBell />
       <BottomNavbar />
     </>
   )

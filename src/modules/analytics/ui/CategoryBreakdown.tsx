@@ -4,7 +4,7 @@
  * - CategoryBreakdownSkeleton — скелетон на время загрузки периода
  */
 
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { CategoryIcon } from '@/modules/categories'
 import { cn } from '@/shared/lib/cn'
@@ -21,6 +21,7 @@ interface CategoryBreakdownProps {
   items: CategoryShare[]
   total: number
   onSelectCategory?: (item: CategoryShare) => void
+  onManage?: () => void
   title?: string
   periodLabel?: string
   emptyMessage?: string
@@ -73,6 +74,7 @@ export function CategoryBreakdown({
   items,
   total,
   onSelectCategory,
+  onManage,
   title = 'Расходы по категориям',
   periodLabel,
   emptyMessage = 'Расходов за выбранный период нет',
@@ -81,11 +83,23 @@ export function CategoryBreakdown({
 
   return (
     <section className="rounded-3xl bg-zinc-900 p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="min-w-0 truncate text-[15px] font-semibold">{title}</h3>
-        {periodLabel ? (
-          <span className="shrink-0 text-[12px] text-zinc-500">{periodLabel}</span>
-        ) : null}
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</h3>
+        <div className="flex shrink-0 items-center gap-2">
+          {periodLabel ? (
+            <span className="text-[12px] text-zinc-500">{periodLabel}</span>
+          ) : null}
+          {onManage ? (
+            <button
+              type="button"
+              aria-label="Настроить категории"
+              onClick={onManage}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800/70 text-zinc-300 transition-transform duration-150 active:scale-95"
+            >
+              <Settings2 size={15} />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {positiveItems.length === 0 ? (

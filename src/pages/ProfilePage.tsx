@@ -3,10 +3,9 @@
  * - ProfilePage — профиль и локальные настройки безопасности
  */
 
-import { ChevronLeft, ChevronRight, LogOut, Smartphone, Tags, Wallet } from 'lucide-react'
+import { ChevronRight, LogOut, Smartphone, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CategoriesSheet } from '@/modules/categories'
 import { SecuritySettings } from '@/modules/lock'
 import { MbankOnboardingSheet } from '@/modules/mbank'
 import { BalanceSheet } from '@/modules/profile'
@@ -17,7 +16,6 @@ import type { DbProfile } from '@/shared/model/database'
 import { Button } from '@/shared/ui/Button'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { FadeIn } from '@/shared/ui/FadeIn'
-import { IconButton } from '@/shared/ui/IconButton'
 import { SkeletonText } from '@/shared/ui/Skeleton'
 
 /** Экран профиля с защитой приложения и автозаписью банковских операций. */
@@ -30,7 +28,6 @@ export function ProfilePage() {
   const [message, setMessage] = useState('')
   const [mbankOpen, setMbankOpen] = useState(false)
   const [balanceOpen, setBalanceOpen] = useState(false)
-  const [categoriesOpen, setCategoriesOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
 
   useEffect(() => {
@@ -78,16 +75,12 @@ export function ProfilePage() {
   const username = profile?.username?.trim()
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg bg-black px-5 pb-16 pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="mb-8 flex items-center gap-3">
-        <IconButton aria-label="Назад" onClick={() => navigate('/')}>
-          <ChevronLeft size={22} />
-        </IconButton>
+    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
+      <header className="mb-8 flex items-center gap-3 pr-12">
         <h1 className="text-[28px] font-bold tracking-tight">Профиль</h1>
       </header>
 
       <div className="mb-6 rounded-3xl bg-zinc-900 px-4 py-4">
-        <p className="text-[13px] font-medium text-zinc-500">Аккаунт</p>
         {remote ? (
           loading ? (
             <div className="mt-1" role="status" aria-label="Загрузка профиля">
@@ -143,23 +136,6 @@ export function ProfilePage() {
         <ChevronRight size={18} className="shrink-0 text-zinc-500" />
       </button>
 
-      <button
-        type="button"
-        onClick={() => setCategoriesOpen(true)}
-        className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97]"
-      >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-violet-500/15 text-violet-400">
-          <Tags size={20} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold">Категории</span>
-          <span className="mt-0.5 block text-[12px] text-zinc-500">
-            Добавление, изменение и удаление
-          </span>
-        </span>
-        <ChevronRight size={18} className="shrink-0 text-zinc-500" />
-      </button>
-
       {remote ? (
         <button
           type="button"
@@ -170,9 +146,9 @@ export function ProfilePage() {
             <Smartphone size={20} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">Автозапись из банка</span>
+            <span className="block text-[15px] font-semibold">Подключить банк</span>
             <span className="mt-0.5 block text-[12px] text-zinc-500">
-              MBANK, Bakai Bank, OptimaBank
+              MBANK, Bakai Bank, OptimaBank — автозапись операций
             </span>
           </span>
           <ChevronRight size={18} className="shrink-0 text-zinc-500" />
@@ -231,11 +207,6 @@ export function ProfilePage() {
         initialBalance={profile?.initial_balance ?? 0}
         onClose={() => setBalanceOpen(false)}
         onSaved={(next) => setProfile(next)}
-      />
-
-      <CategoriesSheet
-        open={categoriesOpen}
-        onClose={() => setCategoriesOpen(false)}
       />
     </div>
   )

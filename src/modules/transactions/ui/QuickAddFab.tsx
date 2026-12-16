@@ -70,7 +70,7 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
         }}
       />
 
-      <div className="fixed right-4 bottom-[calc(6rem_+_env(safe-area-inset-bottom))] z-50 h-14 w-14">
+      <div className="fixed right-4 bottom-[calc(5.25rem_+_env(safe-area-inset-bottom))] z-50 h-14 w-14">
         <button
           type="button"
           aria-label="Добавить голосом"

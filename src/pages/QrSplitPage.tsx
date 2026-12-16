@@ -35,7 +35,6 @@ export function QrSplitPage() {
   return (
     <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
       <header className="mb-5">
-        <p className="text-[13px] font-medium text-zinc-500">Оплата и компания</p>
         <h1 className="text-[28px] font-bold tracking-tight">QR и Сплит</h1>
       </header>
 

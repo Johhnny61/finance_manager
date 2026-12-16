@@ -35,6 +35,8 @@ interface BottomSheetProps {
   fullHeight?: boolean
   /** Компактная шторка по контенту с ограничением высоты 85dvh. */
   compact?: boolean
+  /** Максимальная высота панели (CSS-длина), например '82dvh'. */
+  maxHeight?: string
 }
 
 interface DragState {
@@ -57,6 +59,7 @@ export function BottomSheet({
   ariaLabelledBy,
   fullHeight = false,
   compact = false,
+  maxHeight,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(open)
   const [visible, setVisible] = useState(false)
@@ -68,6 +71,7 @@ export function BottomSheet({
   const sheetIdRef = useRef<symbol>(Symbol('bottom-sheet'))
   const mountedRef = useRef(open)
   const onCloseRef = useRef(onClose)
+  const panelRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -110,6 +114,7 @@ export function BottomSheet({
 
     setVisible(false)
     setDragging(false)
+    setKeyboardOffset(0)
 
     if (!mountedRef.current) {
       return
@@ -178,7 +183,21 @@ export function BottomSheet({
         setViewportHeight(0)
         return
       }
-      const offset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+
+      const active = document.activeElement
+      const isEditable =
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement ||
+        (active instanceof HTMLElement && active.isContentEditable)
+      // Вложенные шторки рендерятся в отдельный портал, поэтому родительская
+      // шторка не должна сдвигаться, когда клавиатура открыта в дочерней форме.
+      const focusedInsidePanel =
+        isEditable && panelRef.current?.contains(active) === true
+      const offset = focusedInsidePanel
+        ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+        : 0
+
       setKeyboardOffset(offset)
       setViewportHeight(viewport.height)
     }
@@ -187,11 +206,13 @@ export function BottomSheet({
     viewport?.addEventListener('resize', update)
     viewport?.addEventListener('scroll', update)
     window.addEventListener('resize', update)
+    document.addEventListener('focusin', update)
 
     return () => {
       viewport?.removeEventListener('resize', update)
       viewport?.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
+      document.removeEventListener('focusin', update)
     }
   }, [open])
 
@@ -276,10 +297,17 @@ export function BottomSheet({
     : 'translate3d(0, 100dvh, 0)'
 
   const baseSizeLimit = compact ? SHEET_COMPACT_MAX_HEIGHT : SHEET_MAX_HEIGHT
-  const sizeLimit =
-    keyboardOffset > 0 && viewportHeight > 0
-      ? `min(${baseSizeLimit}, calc(${viewportHeight}px - env(safe-area-inset-top) - 12px))`
-      : baseSizeLimit
+  const keyboardActive = keyboardOffset > 0 && viewportHeight > 0
+  const viewportLimit = `calc(${viewportHeight}px - env(safe-area-inset-top) - 12px)`
+  const sizeLimit = keyboardActive
+    ? `min(${baseSizeLimit}, ${viewportLimit})`
+    : baseSizeLimit
+  const panelMaxHeight = keyboardActive
+    ? `min(${maxHeight ?? baseSizeLimit}, ${viewportLimit})`
+    : (maxHeight ?? baseSizeLimit)
+  const contentOverflowClass = contentClassName?.includes('overflow')
+    ? ''
+    : 'overflow-y-auto'
 
   return createPortal(
     <div
@@ -288,7 +316,7 @@ export function BottomSheet({
         zIndexClassName,
         !visible && 'pointer-events-none',
       )}
-      style={keyboardOffset > 0 ? { bottom: keyboardOffset } : undefined}
+      style={keyboardOffset > 0 ? { paddingBottom: keyboardOffset } : undefined}
     >
       <button
         type="button"
@@ -302,6 +330,7 @@ export function BottomSheet({
         }}
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
@@ -316,7 +345,7 @@ export function BottomSheet({
           className,
         )}
         style={{
-          ...(fullHeight ? { height: sizeLimit } : { maxHeight: sizeLimit }),
+          ...(fullHeight ? { height: sizeLimit } : { maxHeight: panelMaxHeight }),
           transform: panelTransform,
           transition: dragging ? 'none' : `transform ${SHEET_TRANSITION}`,
           willChange: 'transform',
@@ -356,7 +385,8 @@ export function BottomSheet({
 
         <div
           className={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+            'min-h-0 flex-1 overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+            contentOverflowClass,
             contentClassName,
           )}
           style={{ overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}
