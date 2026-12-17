@@ -50,7 +50,7 @@ export interface DbTransaction {
   ai_suggested_category?: boolean
 }
 
-export type DbBankId = 'mbank' | 'bakai' | 'optima' | 'demir' | 'kicb' | 'simbank' | 'other'
+export type DbBankId = 'mbank' | 'bakai' | 'optima' | 'demir' | 'simbank' | 'other'
 
 export interface DbEnabledFeatures {
   bank_push: boolean

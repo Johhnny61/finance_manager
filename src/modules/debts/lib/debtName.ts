@@ -31,7 +31,6 @@ const TECH_SUBSTRINGS = [
   'optima',
   'simbank',
   'demir',
-  'kicb',
   'megacom',
   'beeline',
   'билайн',

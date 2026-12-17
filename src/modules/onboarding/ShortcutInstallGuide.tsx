@@ -20,7 +20,6 @@ const BANK_LABELS: Record<DbBankId, string> = {
   optima: 'Optima Bank',
   simbank: 'Simbank (Simba)',
   demir: 'DemirBank',
-  kicb: 'KICB',
   other: 'Другой банк',
 }
 

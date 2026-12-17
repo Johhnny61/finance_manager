@@ -368,7 +368,7 @@ export interface SavingsTopupPayloadInput {
   topupBank: string
   accountNumber: string
   recipientName: string
-  amount: number
+  amount?: number
 }
 
 export interface ParsedSavingsQrLink {
@@ -414,8 +414,21 @@ async function appendSavingsChecksum(payload: string): Promise<string> {
   return `${payload}6304${hex.slice(-4).toUpperCase()}`
 }
 
+/** Префикс диплинка выбирается по банку, с которого пополняют (его приложение откроется). */
+function topupDeeplinkPrefix(topupBank: string): string {
+  if (topupBank === 'mbank') {
+    return 'https://app.mbank.kg/qr/#'
+  }
+  if (topupBank === 'bakai') {
+    return 'https://bakai.app#'
+  }
+  return 'https://pay.payqr.kg/#'
+}
+
 /**
  * Сборка ссылки-диплинка для пополнения копилки с другого банка.
+ * TLV-пейлоад строится по счёту копилки (storageBank), а URL-префикс — по банку-источнику
+ * (topupBank), потому что открывается приложение именно банка-источника.
  * Переводы по QR между своими счетами внутри одного банка не работают,
  * поэтому storageBank и topupBank обязаны различаться.
  */
@@ -432,8 +445,12 @@ export async function buildSavingsTopupPayload(
   if (!recipientName) {
     throw new Error('Укажите имя получателя')
   }
-  const amount = Number.isFinite(input.amount) && input.amount > 0 ? input.amount : 0
+  const amount =
+    typeof input.amount === 'number' && Number.isFinite(input.amount) && input.amount > 0
+      ? input.amount
+      : 0
   const encodedName = encodeURIComponent(recipientName)
+  const prefix = topupDeeplinkPrefix(topupBank)
 
   if (storageBank === 'bakai') {
     const amountSoms = Math.round(amount)
@@ -458,7 +475,7 @@ export async function buildSavingsTopupPayload(
       fields.push(tlvField('54', String(amountSoms)))
     }
     const payload = await appendSavingsChecksum(fields.join(''))
-    return `https://bakai.app#${payload}`
+    return `${prefix}${payload}`
   }
 
   if (storageBank === 'mbank') {
@@ -483,13 +500,13 @@ export async function buildSavingsTopupPayload(
     }
     fields.push(tlvField('59', encodedName, recipientName.length))
     const payload = await appendSavingsChecksum(fields.join(''))
-    return `https://app.mbank.kg/qr/#${payload}`
+    return `${prefix}${payload}`
   }
 
   throw new Error('QR-пополнение копилки доступно для Bakai и MBANK')
 }
 
-/** Достаёт банк, 16-значный счёт и имя получателя из ссылки bakai.app / app.mbank.kg. */
+/** Достаёт банк, 16-значный счёт и имя получателя из ссылки bakai.app / app.mbank.kg / pay.payqr.kg. */
 export function parseSavingsQrLink(rawLink: string): ParsedSavingsQrLink | null {
   const raw = rawLink.trim()
   if (!raw) {
@@ -504,13 +521,11 @@ export function parseSavingsQrLink(rawLink: string): ParsedSavingsQrLink | null 
   }
 
   const host = url.hostname.toLowerCase()
-  let bank: SavingsQrBankId | null = null
-  if (host === 'bakai.app' || host.endsWith('.bakai.app')) {
-    bank = 'bakai'
-  } else if (host === 'app.mbank.kg' || host === 'mbank.kg' || host.endsWith('.mbank.kg')) {
-    bank = 'mbank'
-  }
-  if (!bank) {
+  const isBakaiHost = host === 'bakai.app' || host.endsWith('.bakai.app')
+  const isMbankHost =
+    host === 'app.mbank.kg' || host === 'mbank.kg' || host.endsWith('.mbank.kg')
+  const isPayQrHost = host === 'pay.payqr.kg' || host.endsWith('.pay.payqr.kg')
+  if (!isBakaiHost && !isMbankHost && !isPayQrHost) {
     return null
   }
 
@@ -522,6 +537,20 @@ export function parseSavingsQrLink(rawLink: string): ParsedSavingsQrLink | null 
   try {
     const nodes = parseElqrPayload(payload)
     const merchant = nodes.find((node) => node.tag === '32')
+    const merchantDomainNode = merchant?.children?.find((node) => node.tag === '00')
+    const merchantDomain = merchantDomainNode
+      ? decodeRawValue(merchantDomainNode.rawValue).trim().toLowerCase()
+      : ''
+    let bank: SavingsQrBankId | null = isBakaiHost ? 'bakai' : isMbankHost ? 'mbank' : null
+    if (merchantDomain === 'qr.bakai.kg') {
+      bank = 'bakai'
+    } else if (merchantDomain === 'c2c.mbank.kg') {
+      bank = 'mbank'
+    }
+    if (!bank) {
+      return null
+    }
+
     const accountNode = merchant?.children?.find((node) => node.tag === '10')
     const recipientNode = nodes.find((node) => node.tag === '59')
     const accountNumber = (accountNode?.rawValue ?? '').replace(/\D/g, '')

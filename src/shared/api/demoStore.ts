@@ -29,7 +29,6 @@ const DEMO_BANK_IDS: readonly DbBankId[] = [
   'bakai',
   'optima',
   'demir',
-  'kicb',
   'simbank',
   'other',
 ]

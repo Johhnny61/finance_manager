@@ -93,7 +93,7 @@ export function CreateGoalSheet({
   const applyLink = (raw: string) => {
     const parsed = parseSavingsQrLink(raw)
     if (!parsed) {
-      setError('Не удалось распознать ссылку. Нужна ссылка bakai.app#... или app.mbank.kg/qr/#...')
+      setError('Не удалось распознать ссылку. Нужна ссылка bakai.app#, app.mbank.kg/qr/# или pay.payqr.kg/#')
       setLinkNotice('')
       return
     }
@@ -262,14 +262,17 @@ export function CreateGoalSheet({
 
           <details className="mt-4 rounded-2xl bg-zinc-800/60 px-4 py-3">
             <summary className="cursor-pointer select-none text-[13px] font-medium text-zinc-300">
-              Как открыть копилку и взять 16 цифр счёта
+              Как получить 16 цифр счёта
             </summary>
             <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[12px] leading-relaxed text-zinc-400">
-              <li>Откройте приложение банка и зайдите в раздел «Копилка» / «Сбережения».</li>
-              <li>Создайте счёт или цель и нажмите «Пополнить» / «Поделиться реквизитами».</li>
-              <li>Скопируйте QR или ссылку (bakai.app#… / app.mbank.kg/qr/#…).</li>
+              <li>Откройте приложение банка и откройте обычный виртуальный счёт.</li>
               <li>
-                Вставьте её сюда — 16-значный номер счёта и имя получателя подставятся сами.
+                Скопируйте его 16-значный номер или QR/ссылку для пополнения
+                (bakai.app#, app.mbank.kg/qr/#, pay.payqr.kg/#).
+              </li>
+              <li>
+                Вставьте ссылку сюда — номер счёта и имя получателя подставятся сами; номер
+                также можно ввести вручную.
               </li>
             </ol>
           </details>

@@ -29,7 +29,6 @@ const BANK_IDS: readonly DbBankId[] = [
   'optima',
   'simbank',
   'demir',
-  'kicb',
   'other',
 ]
 

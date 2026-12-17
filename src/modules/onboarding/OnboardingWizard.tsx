@@ -49,7 +49,6 @@ const BANK_OPTIONS: readonly BankOption[] = [
   { id: 'optima', name: 'Optima Bank' },
   { id: 'simbank', name: 'Simbank (Simba)' },
   { id: 'demir', name: 'DemirBank' },
-  { id: 'kicb', name: 'KICB' },
   { id: 'other', name: 'Другой банк' },
 ]
 

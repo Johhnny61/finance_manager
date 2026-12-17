@@ -94,6 +94,7 @@ export function SavingsTopupSheet({
     }
     let cancelled = false
     setBuilding(true)
+    setLink('')
     void buildSavingsTopupPayload({
       storageBank: active.storage_bank,
       topupBank: sourceBank,

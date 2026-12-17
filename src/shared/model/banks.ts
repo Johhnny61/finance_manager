@@ -7,7 +7,6 @@ export const BANK_SHORT_LABELS: Record<DbBankId, string> = {
   optima: 'Optima',
   simbank: 'Simbank',
   demir: 'DemirBank',
-  kicb: 'KICB',
   other: 'Другой',
 }
 
@@ -18,7 +17,6 @@ export const BANK_DISPLAY_ORDER: readonly DbBankId[] = [
   'simbank',
   'optima',
   'demir',
-  'kicb',
   'other',
 ]
 
