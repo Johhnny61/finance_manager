@@ -38,6 +38,8 @@ export interface RollingNumberProps {
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const
 const NBSP = '\u00A0'
 const DECIMAL_SEPARATOR = ','
+/** Должно совпадать с --odo-h в src/index.css. */
+const CELL_HEIGHT_EM = 1.2
 
 interface ParsedNumber {
   intDigits: string
@@ -222,12 +224,21 @@ function mergeTrackedTokens(prev: readonly TrackedToken[], next: readonly Token[
   return merged.toSorted((a, b) => a.order - b.order)
 }
 
-function tokenStyle(token: Token, durationMs: number): CSSProperties {
+function tokenStyle(
+  token: Token,
+  durationMs: number,
+  ready: boolean,
+): CSSProperties {
   const delayMs = token.kind === 'digit' ? token.delayMs : 0
+  const digit = token.kind === 'digit' && ready ? token.digit : 0
+  const duration = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 550
+  // Явный сдвиг в em вместо calc()/var() внутри transform: Safari на iOS
+  // ненадёжно анимирует transform, зависящий от CSS-переменных.
+  const offsetEm = Math.round(digit * CELL_HEIGHT_EM * 10) / 10
   return {
-    '--odo-duration': `${Math.max(0, durationMs)}ms`,
-    '--odo-delay': `${delayMs}ms`,
-  } as CSSProperties
+    transform: `translate3d(0, ${offsetEm === 0 ? '0em' : `-${offsetEm}em`}, 0)`,
+    transition: `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms`,
+  }
 }
 
 export function RollingNumber({
@@ -266,11 +277,17 @@ export function RollingNumber({
     if (!animateOnMount || prefersReducedMotion()) {
       return
     }
+    let innerFrame = 0
     const frame = window.requestAnimationFrame(() => {
-      setReady(true)
+      // Второй кадр гарантирует, что стартовое положение уже отрисовано
+      // (важно для iOS Safari при анимации появления).
+      innerFrame = window.requestAnimationFrame(() => {
+        setReady(true)
+      })
     })
     return () => {
       window.cancelAnimationFrame(frame)
+      window.cancelAnimationFrame(innerFrame)
     }
   }, [animateOnMount])
 
@@ -350,11 +367,7 @@ export function RollingNumber({
                 <span className="odo-window">
                   <span
                     className="odo-track"
-                    style={{
-                      ...tokenStyle(token, durationMs),
-                      '--odo-digit': String(ready ? token.digit : 0),
-                      transform: `translate3d(0, calc(${-(ready ? token.digit : 0)} * var(--odo-h)), 0)`,
-                    } as CSSProperties}
+                    style={tokenStyle(token, durationMs, ready)}
                   >
                     {DIGITS.map((digit) => (
                       <span key={digit} className="odo-cell">
