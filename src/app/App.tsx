@@ -22,6 +22,7 @@ import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { subscribeToFinanceRealtime } from '@/shared/api/financeRealtime'
 import { useAuthSession } from '@/shared/api/useAuthSession'
+import { useVisualViewport } from '@/shared/lib/useVisualViewport'
 import type { DbProfile } from '@/shared/model/database'
 import { BottomNavbar } from '@/shared/ui/BottomNavbar'
 import { LoadingScreen } from '@/shared/ui/LoadingScreen'
@@ -29,6 +30,7 @@ import { TopNotificationBar } from '@/shared/ui/TopNotificationBar'
 
 /** Корневой компонент: сессия, данные + экран блокировки поверх всех страниц. */
 export function App() {
+  useVisualViewport()
   const { session, loading } = useAuthSession()
   const userId = session?.user.id ?? null
 
@@ -233,16 +235,17 @@ function OnboardingGate({ userId }: OnboardingGateProps) {
   )
 }
 
-/**
- * Layout вкладок: фиксированная оболочка высотой в экран, страница скроллится
- * внутри PageShell, а навбар и уведомления остаются поверх неё.
- */
+/** Layout вкладок: обычный скролл документа + фиксированные навбар и уведомления. */
 function TabLayout() {
   const { pathname } = useLocation()
 
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black">
-      <div key={pathname} className="tab-page-transition h-full min-h-0">
+    <div className="relative min-h-[100svh] w-full bg-black">
+      <div key={pathname} className="tab-page-transition min-h-[100svh] w-full">
         <Outlet />
       </div>
       <TopNotificationBar />

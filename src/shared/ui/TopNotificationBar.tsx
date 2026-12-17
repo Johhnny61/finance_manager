@@ -16,6 +16,7 @@ import {
 } from '@/modules/notifications'
 import { cn } from '@/shared/lib/cn'
 import { usePresence } from '@/shared/lib/usePresence'
+import { useScrollLock } from '@/shared/lib/useScrollLock'
 import { Toggle } from '@/shared/ui/Toggle'
 
 const PANEL_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)'
@@ -73,6 +74,8 @@ export function TopNotificationBar() {
   } = useNotifications()
   const push = usePushSubscription()
 
+  useScrollLock(open)
+
   useEffect(() => {
     if (!open) {
       setVisible(false)
@@ -109,14 +112,11 @@ export function TopNotificationBar() {
 
     window.addEventListener('keydown', onKeyDown)
 
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     const focusTimer = window.setTimeout(() => closeButtonRef.current?.focus(), 80)
 
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.clearTimeout(focusTimer)
-      document.body.style.overflow = previousOverflow
     }
   }, [open])
 
@@ -209,19 +209,24 @@ export function TopNotificationBar() {
         ? createPortal(
             <div
               className={cn(
-                'fixed inset-0 z-50 flex justify-center',
+                'fixed inset-x-0 z-50 flex justify-center',
                 !visible && 'pointer-events-none',
               )}
+              style={{
+                top: 'var(--vv-offset-top, 0px)',
+                height: 'var(--vv-height, 100dvh)',
+              }}
             >
               <button
                 type="button"
                 aria-label="Закрыть уведомления"
                 tabIndex={-1}
                 onClick={() => setOpen(false)}
-                className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+                className="absolute inset-0 touch-none bg-black/75 backdrop-blur-sm"
                 style={{
                   opacity: visible ? 1 : 0,
                   transition: `opacity ${PANEL_TRANSITION}`,
+                  touchAction: 'none',
                 }}
               />
 
@@ -229,8 +234,9 @@ export function TopNotificationBar() {
                 role="dialog"
                 aria-modal="true"
                 aria-label="Уведомления"
-                className="relative mx-4 mt-[calc(0.75rem_+_env(safe-area-inset-top))] flex max-h-[calc(100dvh_-_env(safe-area-inset-top)_-_5.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-[28px] border border-white/10 bg-zinc-900 shadow-2xl"
+                className="relative mx-4 mt-[calc(0.75rem_+_env(safe-area-inset-top))] flex w-full max-w-lg flex-col overflow-hidden rounded-[28px] border border-white/10 bg-zinc-900 shadow-2xl"
                 style={{
+                  maxHeight: 'calc(100% - env(safe-area-inset-top) - 5.5rem)',
                   transform: visible
                     ? 'translate3d(0, 0, 0)'
                     : 'translate3d(0, -110%, 0)',

@@ -9,17 +9,21 @@ import {
 import { createPortal } from 'react-dom'
 import { cn } from '@/shared/lib/cn'
 import { SHEET_TRANSITION_MS } from '@/shared/lib/usePresence'
+import { useScrollLock } from '@/shared/lib/useScrollLock'
 
 const SHEET_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)'
 const SHEET_TRANSITION = `${SHEET_TRANSITION_MS}ms ${SHEET_EASING}`
-const SHEET_MAX_HEIGHT = 'calc(100dvh - env(safe-area-inset-top) - 12px)'
-const SHEET_COMPACT_MAX_HEIGHT = '85dvh'
-const SHEET_FULL_HEIGHT_CLASS =
-  'h-[calc(100dvh_-_env(safe-area-inset-top)_-_12px)] max-h-none'
+const SHEET_MAX_HEIGHT = 'calc(100% - env(safe-area-inset-top) - 12px)'
+const SHEET_COMPACT_MAX_HEIGHT =
+  'min(85dvh, calc(100% - env(safe-area-inset-top) - 12px))'
 
-/** Стек открытых шторок: Escape и блокировка скролла учитывают верхнюю. */
+const SHEET_OVERLAY_STYLE = {
+  top: 'var(--vv-offset-top, 0px)',
+  height: 'var(--vv-height, 100dvh)',
+} as const
+
+/** Стек открытых шторок: Escape всегда закрывает верхнюю. */
 const openSheets: symbol[] = []
-let savedBodyOverflow: string | null = null
 
 interface BottomSheetProps {
   open: boolean
@@ -65,13 +69,13 @@ export function BottomSheet({
   const [visible, setVisible] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [dragY, setDragY] = useState(0)
-  const [keyboardOffset, setKeyboardOffset] = useState(0)
-  const [viewportHeight, setViewportHeight] = useState(0)
 
   const sheetIdRef = useRef<symbol>(Symbol('bottom-sheet'))
   const mountedRef = useRef(open)
   const onCloseRef = useRef(onClose)
   const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useScrollLock(open)
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -114,7 +118,6 @@ export function BottomSheet({
 
     setVisible(false)
     setDragging(false)
-    setKeyboardOffset(0)
 
     if (!mountedRef.current) {
       return
@@ -142,11 +145,6 @@ export function BottomSheet({
     const id = sheetIdRef.current
     openSheets.push(id)
 
-    if (openSheets.length === 1) {
-      savedBodyOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
-    }
-
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && openSheets[openSheets.length - 1] === id) {
         onCloseRef.current()
@@ -161,58 +159,7 @@ export function BottomSheet({
         openSheets.splice(index, 1)
       }
 
-      if (openSheets.length === 0 && savedBodyOverflow !== null) {
-        document.body.style.overflow = savedBodyOverflow
-        savedBodyOverflow = null
-      }
-
       window.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-
-    const viewport = window.visualViewport
-
-    const update = () => {
-      if (!viewport) {
-        setKeyboardOffset(0)
-        setViewportHeight(0)
-        return
-      }
-
-      const active = document.activeElement
-      const isEditable =
-        active instanceof HTMLInputElement ||
-        active instanceof HTMLTextAreaElement ||
-        active instanceof HTMLSelectElement ||
-        (active instanceof HTMLElement && active.isContentEditable)
-      // Вложенные шторки рендерятся в отдельный портал, поэтому родительская
-      // шторка не должна сдвигаться, когда клавиатура открыта в дочерней форме.
-      const focusedInsidePanel =
-        isEditable && panelRef.current?.contains(active) === true
-      const offset = focusedInsidePanel
-        ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-        : 0
-
-      setKeyboardOffset(offset)
-      setViewportHeight(viewport.height)
-    }
-
-    update()
-    viewport?.addEventListener('resize', update)
-    viewport?.addEventListener('scroll', update)
-    window.addEventListener('resize', update)
-    document.addEventListener('focusin', update)
-
-    return () => {
-      viewport?.removeEventListener('resize', update)
-      viewport?.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-      document.removeEventListener('focusin', update)
     }
   }, [open])
 
@@ -288,23 +235,18 @@ export function BottomSheet({
   }
 
   // Один переход из закрытого положения сразу в целевое: без промежуточных
-  // snapPoints и без зависимости от пересчёта высоты контента (проценты
-  // translate3d меняли бы скорость и позицию при подгрузке данных).
+  // snapPoints. Закрытое состояние смещается на 100% собственной высоты панели.
   const panelTransform = visible
     ? dragY > 0
       ? `translate3d(0, ${dragY}px, 0)`
       : 'translate3d(0, 0, 0)'
-    : 'translate3d(0, 100dvh, 0)'
+    : 'translate3d(0, 100%, 0)'
 
-  const baseSizeLimit = compact ? SHEET_COMPACT_MAX_HEIGHT : SHEET_MAX_HEIGHT
-  const keyboardActive = keyboardOffset > 0 && viewportHeight > 0
-  const viewportLimit = `calc(${viewportHeight}px - env(safe-area-inset-top) - 12px)`
-  const sizeLimit = keyboardActive
-    ? `min(${baseSizeLimit}, ${viewportLimit})`
-    : baseSizeLimit
-  const panelMaxHeight = keyboardActive
-    ? `min(${maxHeight ?? baseSizeLimit}, ${viewportLimit})`
-    : (maxHeight ?? baseSizeLimit)
+  const panelMaxHeight = maxHeight
+    ? `min(${maxHeight}, ${SHEET_MAX_HEIGHT})`
+    : compact
+      ? SHEET_COMPACT_MAX_HEIGHT
+      : SHEET_MAX_HEIGHT
   const contentOverflowClass = contentClassName?.includes('overflow')
     ? ''
     : 'overflow-y-auto'
@@ -312,21 +254,22 @@ export function BottomSheet({
   return createPortal(
     <div
       className={cn(
-        'fixed inset-0 flex items-end justify-center',
+        'fixed inset-x-0 flex items-end justify-center',
         zIndexClassName,
         !visible && 'pointer-events-none',
       )}
-      style={keyboardOffset > 0 ? { paddingBottom: keyboardOffset } : undefined}
+      style={SHEET_OVERLAY_STYLE}
     >
       <button
         type="button"
         aria-label="Закрыть"
         tabIndex={-1}
         onClick={() => onCloseRef.current()}
-        className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+        className="absolute inset-0 touch-none bg-black/75 backdrop-blur-sm"
         style={{
           opacity: visible ? 1 : 0,
           transition: `opacity ${SHEET_TRANSITION}`,
+          touchAction: 'none',
         }}
       />
       <div
@@ -337,15 +280,11 @@ export function BottomSheet({
         aria-labelledby={ariaLabelledBy}
         className={cn(
           'relative flex w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-zinc-900 shadow-2xl',
-          fullHeight
-            ? SHEET_FULL_HEIGHT_CLASS
-            : compact
-              ? 'h-auto max-h-[85dvh]'
-              : 'max-h-[calc(100dvh_-_env(safe-area-inset-top)_-_12px)]',
+          fullHeight && 'max-h-none',
           className,
         )}
         style={{
-          ...(fullHeight ? { height: sizeLimit } : { maxHeight: panelMaxHeight }),
+          ...(fullHeight ? { height: SHEET_MAX_HEIGHT } : { maxHeight: panelMaxHeight }),
           transform: panelTransform,
           transition: dragging ? 'none' : `transform ${SHEET_TRANSITION}`,
           willChange: 'transform',

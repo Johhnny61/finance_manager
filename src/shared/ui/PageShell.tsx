@@ -1,7 +1,7 @@
 /**
  * Карта файла:
- * - PageShell — фиксированная оболочка вкладки с внутренним скроллом страницы
- *   (body не скроллится, поэтому клавиатура и таббар не дёргают layout на iOS).
+ * - PageShell — полноэкранная оболочка страницы с обычным скроллом документа
+ *   и safe-area отступами сверху/снизу.
  */
 
 import type { ReactNode } from 'react'
@@ -24,30 +24,19 @@ export function PageShell({
   withBottomNav = true,
 }: PageShellProps) {
   return (
-    <div
-      className={cn(
-        'flex h-full min-h-0 flex-col overflow-hidden bg-black',
-        className,
-      )}
-    >
+    <main className={cn('w-full bg-black', className)}>
       <div
-        id="app-scroll"
-        className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
-        style={{ overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}
+        className={cn(
+          'min-h-[100svh] w-full pt-[max(env(safe-area-inset-top),16px)]',
+          paddingXClassName,
+          withBottomNav
+            ? 'pb-[calc(112px_+_env(safe-area-inset-bottom))]'
+            : 'pb-[max(2rem,env(safe-area-inset-bottom))]',
+          contentClassName,
+        )}
       >
-        <div
-          className={cn(
-            'mx-auto w-full max-w-lg pt-[max(1rem,env(safe-area-inset-top))]',
-            paddingXClassName,
-            withBottomNav
-              ? 'pb-[calc(9rem_+_env(safe-area-inset-bottom))]'
-              : 'pb-[max(2rem,env(safe-area-inset-bottom))]',
-            contentClassName,
-          )}
-        >
-          {children}
-        </div>
+        {children}
       </div>
-    </div>
+    </main>
   )
 }

@@ -1,5 +1,4 @@
-/** Прокручивает активную страницу (внутренний контейнер PageShell) наверх. */
+/** Прокручивает документ наверх (обычный скролл окна). */
 export function scrollAppToTop(behavior: ScrollBehavior = 'smooth'): void {
-  const container = document.getElementById('app-scroll')
-  container?.scrollTo({ top: 0, behavior })
+  window.scrollTo({ top: 0, behavior })
 }

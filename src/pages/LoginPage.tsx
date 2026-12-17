@@ -182,7 +182,7 @@ export function LoginPage() {
     <PageShell
       withBottomNav={false}
       paddingXClassName="px-6"
-      contentClassName="flex min-h-full flex-col"
+      contentClassName="flex flex-col"
     >
       <div className="flex flex-1 flex-col justify-center py-10">
         <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-3xl bg-zinc-900 text-emerald-400">

@@ -60,8 +60,9 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
         aria-hidden={!open}
         tabIndex={open ? 0 : -1}
         onClick={close}
+        data-keyboard-hide=""
         className={cn(
-          'fixed inset-0 z-40 bg-black/50 transition-opacity',
+          'fixed inset-0 z-40 touch-none bg-black/50 transition-opacity',
           open ? 'opacity-100 backdrop-blur-[2px]' : 'pointer-events-none opacity-0',
         )}
         style={{
@@ -70,7 +71,10 @@ export function QuickAddFab({ onManual, onVoice }: QuickAddFabProps) {
         }}
       />
 
-      <div className="fixed bottom-[calc(5.25rem_+_env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-50 h-14 w-14">
+      <div
+        data-keyboard-hide=""
+        className="fixed bottom-[calc(5.25rem_+_env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-50 h-14 w-14"
+      >
         <button
           type="button"
           aria-label="Добавить голосом"

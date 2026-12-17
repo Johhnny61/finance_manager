@@ -145,11 +145,12 @@ export function BottomNavbar() {
   return (
     <nav
       aria-label="Основная навигация"
-      className="fixed bottom-[calc(0.5rem_+_env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-40"
+      data-keyboard-hide=""
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(env(safe-area-inset-bottom),12px)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
     >
       <div
         ref={containerRef}
-        className="relative mx-auto flex max-w-lg touch-none select-none items-stretch rounded-full border border-white/10 bg-zinc-950/55 p-1.5 shadow-2xl backdrop-blur-2xl"
+        className="pointer-events-auto relative mx-auto flex max-w-lg touch-none select-none items-stretch rounded-full border border-white/10 bg-zinc-950/55 p-1.5 shadow-2xl backdrop-blur-2xl"
         style={{ touchAction: 'none' }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
