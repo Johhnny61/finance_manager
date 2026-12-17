@@ -140,7 +140,7 @@ function HistoryRangeSheetContent({
               value={draftFrom}
               onChange={(event) => changeFrom(event.target.value)}
               aria-label="Дата с"
-              className="box-border h-12 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[15px] tabular-nums text-white outline-none"
+              className="box-border h-12 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[16px] tabular-nums text-white outline-none"
               style={{ colorScheme: 'dark' }}
             />
           </span>
@@ -153,7 +153,7 @@ function HistoryRangeSheetContent({
               value={draftTo}
               onChange={(event) => changeTo(event.target.value)}
               aria-label="Дата по"
-              className="box-border h-12 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[15px] tabular-nums text-white outline-none"
+              className="box-border h-12 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[16px] tabular-nums text-white outline-none"
               style={{ colorScheme: 'dark' }}
             />
           </span>

@@ -20,7 +20,7 @@ interface ManualReceiptFormProps {
 }
 
 const inputClass =
-  'h-12 w-full min-w-0 rounded-2xl bg-zinc-800 px-4 text-[15px] text-white outline-none placeholder:text-zinc-600'
+  'h-12 w-full min-w-0 rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600'
 
 export function ManualReceiptForm({ onCancel, onCreate }: ManualReceiptFormProps) {
   const [restaurant, setRestaurant] = useState('')

@@ -233,21 +233,20 @@ function OnboardingGate({ userId }: OnboardingGateProps) {
   )
 }
 
-/** Layout вкладок: страница + навбар; при смене вкладки возвращаем скролл наверх. */
+/**
+ * Layout вкладок: фиксированная оболочка высотой в экран, страница скроллится
+ * внутри PageShell, а навбар и уведомления остаются поверх неё.
+ */
 function TabLayout() {
   const { pathname } = useLocation()
 
-  useEffect(() => {
-    window.scrollTo(0, 0)
-  }, [pathname])
-
   return (
-    <>
-      <div key={pathname} className="tab-page-transition">
+    <div className="relative h-full w-full overflow-hidden bg-black">
+      <div key={pathname} className="tab-page-transition h-full min-h-0">
         <Outlet />
       </div>
       <TopNotificationBar />
       <BottomNavbar />
-    </>
+    </div>
   )
 }

@@ -31,3 +31,21 @@ export function sortBanks(banks: readonly DbBankId[]): DbBankId[] {
     (a, b) => BANK_DISPLAY_ORDER.indexOf(a) - BANK_DISPLAY_ORDER.indexOf(b),
   )
 }
+
+/**
+ * Список банков для фильтра: только выбранные пользователем в профиле,
+ * а если профиль ещё не загружен — банки из имеющихся операций.
+ */
+export function buildBankOptions(
+  trackedBanks: readonly DbBankId[],
+  transactions: readonly { bank?: DbBankId | null }[],
+): DbBankId[] {
+  if (trackedBanks.length > 0) {
+    return sortBanks(Array.from(new Set(trackedBanks)))
+  }
+
+  const fromTransactions = transactions
+    .map((transaction) => transaction.bank)
+    .filter((bank): bank is DbBankId => Boolean(bank))
+  return sortBanks(Array.from(new Set(fromTransactions)))
+}

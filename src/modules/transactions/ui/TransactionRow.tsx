@@ -12,6 +12,66 @@ interface TransactionRowProps {
 
 const UNSORTED_NAMES = new Set(['не разобрано', 'без категории'])
 
+function extractCardMask(rawText: string): string | null {
+  const match = rawText.match(/(?:\*|•{2,}|x{2,}|X{2,}|№)\s*(\d{3,4})(?!\d)/u)
+  if (!match?.[1]) {
+    return null
+  }
+  return `*${match[1].slice(-4)}`
+}
+
+/**
+ * Нейтральная подпись вместо merchant_name для служебных банковских push-ов:
+ * «Пополнение» для дохода, «Оплата» для расхода, плюс маска карты из raw_text.
+ */
+function neutralFallbackLabel(transaction: Transaction): string | null {
+  const raw = transaction.raw_text?.trim() ?? ''
+  // Нейтральная банковская подпись уместна только у банковских уведомлений:
+  // если нет ни raw_text, ни банка — не подменяем пустую ручную операцию.
+  if (!raw && !transaction.bank) {
+    return null
+  }
+  const normalized = raw.toLowerCase().replace(/ё/g, 'е')
+  const mask = extractCardMask(raw)
+
+  const looksServiceTopUp =
+    /успешн[а-я]*\s+пополнени/iu.test(normalized) ||
+    /пополнени[^.!?\n]{0,60}(?:qr|телефон|номер|megacom|beeline|билайн|мобильн|интернет|коммунал|\+996)/iu.test(
+      normalized,
+    ) ||
+    /(?:телефон|номер|megacom|beeline|билайн|мобильн|интернет|коммунал|\+996)[^.!?\n]{0,60}пополнени/iu.test(
+      normalized,
+    )
+  const looksTopUp =
+    !looksServiceTopUp &&
+    (/(?<![\p{L}\p{N}])(?:top[-\s]?up|topup|cash[-\s]?in|cashin)(?![\p{L}\p{N}])/iu.test(
+      normalized,
+    ) ||
+      /пополнени|зачислени|поступлени|получен|возврат|к[эе]шб[эе]к|вам\s+перевели/iu.test(
+        normalized,
+      ) ||
+      /перевод[^.!?\n]{0,80}(?<![\p{L}\p{N}])от(?![\p{L}\p{N}])/iu.test(normalized))
+  const looksPayment =
+    looksServiceTopUp ||
+    /(?<![\p{L}\p{N}])(?:purchase|payment|paid|spend|withdrawal|cash[-\s]?out|debit|outgoing|transfer\s+to|pos|atm)(?![\p{L}\p{N}])/iu.test(
+      normalized,
+    ) ||
+    /оплат|покупк|списан|платеж|платёж|сняти|перевод/iu.test(normalized)
+
+  let label: string
+  if (looksTopUp && !looksServiceTopUp) {
+    label = 'Пополнение'
+  } else if (looksPayment) {
+    label = 'Оплата'
+  } else if (transaction.kind === 'income') {
+    label = 'Пополнение'
+  } else {
+    label = 'Оплата'
+  }
+
+  return mask ? `${label} · ${mask}` : label
+}
+
 function hasCategory(transaction: Transaction, category: Category | undefined): boolean {
   if (category) {
     return true
@@ -36,10 +96,11 @@ export function TransactionRow({
       ? comment
       : ''
   const merchant = transaction.merchant_name?.trim() ?? ''
+  const fallbackLabel = merchant ? null : neutralFallbackLabel(transaction)
   const title =
     categorized && categoryName
       ? categoryName
-      : merchant || visibleComment || 'Операция'
+      : merchant || visibleComment || fallbackLabel || 'Операция'
   const subtitle = categorized
     ? visibleComment || timeLabel(transaction.occurred_at)
     : merchant && visibleComment

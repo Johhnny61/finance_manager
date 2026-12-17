@@ -17,6 +17,7 @@ import type { DbProfile } from '@/shared/model/database'
 import { Button } from '@/shared/ui/Button'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { FadeIn } from '@/shared/ui/FadeIn'
+import { PageShell } from '@/shared/ui/PageShell'
 import { SkeletonText } from '@/shared/ui/Skeleton'
 
 function maskToken(token: string): string {
@@ -122,7 +123,7 @@ export function ProfilePage() {
   const maskedToken = maskToken(profile?.ingest_token ?? '')
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
+    <PageShell>
       <header className="mb-8 flex items-center gap-3 pr-12">
         <h1 className="text-[28px] font-bold tracking-tight">Профиль</h1>
       </header>
@@ -273,6 +274,6 @@ export function ProfilePage() {
         onClose={() => setBalanceOpen(false)}
         onSaved={(next) => setProfile(next)}
       />
-    </div>
+    </PageShell>
   )
 }

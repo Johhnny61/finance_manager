@@ -419,7 +419,7 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
             onChange={(event) => setNewName(event.target.value)}
             placeholder="Имя человека"
             maxLength={60}
-            className="h-12 min-w-0 flex-1 rounded-2xl bg-zinc-900 px-4 text-[15px] text-white outline-none placeholder:text-zinc-600"
+            className="h-12 min-w-0 flex-1 rounded-2xl bg-zinc-900 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
           />
           <button
             type="submit"

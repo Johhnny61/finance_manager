@@ -262,7 +262,7 @@ export function VoiceAssignPanel({ disabled = false, onCommand }: VoiceAssignPan
             rows={2}
             maxLength={1000}
             placeholder="Например: Азамат пил кофе и ел плов, Айгерим взяла салат, а лепёшки подели на всех"
-            className="min-h-16 flex-1 resize-none rounded-2xl bg-zinc-800 px-3 py-2 text-[14px] leading-snug text-white outline-none placeholder:text-zinc-600"
+            className="min-h-16 flex-1 resize-none rounded-2xl bg-zinc-800 px-3 py-2 text-[16px] leading-snug text-white outline-none placeholder:text-zinc-600"
           />
           <button
             type="button"

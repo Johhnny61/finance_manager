@@ -17,6 +17,14 @@ const corsHeaders = {
 const MAX_BODY_BYTES = 64 * 1024
 const AUTO_CATEGORY_LABEL = '✨ Авто (по правилам)'
 const UNSORTED_CATEGORY_NAME = 'не разобрано'
+const UNSORTED_CATEGORY_NAMES = new Set([UNSORTED_CATEGORY_NAME, 'без категории'])
+
+function isUnsortedCategoryName(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    UNSORTED_CATEGORY_NAMES.has(value.trim().toLowerCase())
+  )
+}
 const GEMINI_MODEL = 'gemini-3.1-flash-lite'
 const GEMINI_TIMEOUT_MS = 9000
 const DEDUP_WINDOW_MINUTES = 3
@@ -305,9 +313,17 @@ async function loadUserCategories(
 
   const dedupedMap = new Map<string, UserCategory>()
   for (const item of filtered) {
-    const key = `${item.type}:${item.name.toLowerCase()}`
+    const name = item.name.toLowerCase()
+    // «Не разобрано» не должно дублироваться из-за разных type/владельца.
+    const key = UNSORTED_CATEGORY_NAMES.has(name) ? 'unsorted' : `${item.type}:${name}`
     const existing = dedupedMap.get(key)
-    if (!existing || (!existing.isUserOwned && item.isUserOwned)) {
+    if (
+      !existing ||
+      (!existing.isUserOwned && item.isUserOwned) ||
+      (existing.isUserOwned === item.isUserOwned &&
+        existing.type !== 'both' &&
+        item.type === 'both')
+    ) {
       dedupedMap.set(key, item)
     }
   }
@@ -316,7 +332,7 @@ async function loadUserCategories(
 }
 
 function buildSelectableNames(categories: UserCategory[]): string[] {
-  const selectable = categories.filter((c) => c.name.toLowerCase() !== UNSORTED_CATEGORY_NAME)
+  const selectable = categories.filter((c) => !isUnsortedCategoryName(c.name))
   return [AUTO_CATEGORY_LABEL, ...selectable.map((c) => c.name)]
 }
 
@@ -352,7 +368,7 @@ function parseExplicitCategoryName(body: Record<string, unknown>): string | unde
   const requestedCategory = optionalString(body.category_name, 'category_name')
   return requestedCategory &&
     requestedCategory !== AUTO_CATEGORY_LABEL &&
-    requestedCategory.toLowerCase() !== UNSORTED_CATEGORY_NAME
+    !isUnsortedCategoryName(requestedCategory)
     ? requestedCategory
     : undefined
 }
@@ -367,7 +383,7 @@ function isCategoryUndefined(categoryId: unknown, categoryName: unknown): boolea
     return true
   }
   const name = typeof categoryName === 'string' ? categoryName.trim().toLowerCase() : ''
-  return name === '' || name === UNSORTED_CATEGORY_NAME
+  return name === '' || isUnsortedCategoryName(name)
 }
 
 function formatAmount(value: number): string {
@@ -804,20 +820,35 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
 
   // --- Обратная совместимость: notification / manual / прочие source ---
   if (rawTextFull) {
-    const parsed = parseNotification(rawTextFull)
+    const bank = detectBank(rawTextFull)
+    const bankParsed = parseBankNotification(rawTextFull, bank)
+    const legacyParsed = bankParsed ? null : parseNotification(rawTextFull)
+    const type = bankParsed?.type ?? legacyParsed?.type ?? 'expense'
+    const amount = bankParsed
+      ? assertAmount(bankParsed.amount)
+      : (legacyParsed?.amount ?? normalizeAmount(body.amount))
+    const merchant_name = merchantName ?? bankParsed?.merchantName ?? null
     return {
       explicitCategoryName,
-      keywordCategory: parsed.keywordCategory,
+      keywordCategory:
+        detectCategoryByKeywords(
+          `${merchant_name ?? ''} ${rawTextFull}`.toLowerCase(),
+          type,
+        ) ??
+        legacyParsed?.keywordCategory ??
+        null,
       payload: {
-        type: parsed.type,
-        amount: parsed.amount,
+        type,
+        amount,
         currency: 'KGS',
         category_id: null,
         category_name: explicitCategoryName ? limitText(explicitCategoryName, 100) : 'Не разобрано',
         comment: limitText(optionalString(body.comment, 'comment') ?? '', 2000),
         source,
-        merchant_name: merchantName,
+        merchant_name,
         raw_text: storedRawText,
+        bank: bankParsed?.bank ?? bank,
+        balance: bankParsed?.balance ?? null,
         ai_suggested_category: false,
         occurred_at: occurredAt,
       },
@@ -891,7 +922,7 @@ async function suggestCategoryWithGemini(
   const candidates = categories.filter(
     (category) =>
       (category.type === type || category.type === 'both') &&
-      category.name.toLowerCase() !== UNSORTED_CATEGORY_NAME,
+      !isUnsortedCategoryName(category.name),
   )
   if (candidates.length === 0) {
     return null
@@ -975,7 +1006,7 @@ async function suggestCategoryWithGemini(
       }
     }
 
-    if (requestedName && requestedName.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+    if (requestedName && !isUnsortedCategoryName(requestedName)) {
       const byName = candidates.find(
         (category) => category.name.toLowerCase() === requestedName.toLowerCase(),
       )
@@ -1025,7 +1056,7 @@ async function resolveAppleWalletCategory(
   // 2. Правила «Умной памяти» по мерчанту, затем по комментарию.
   if (merchant) {
     const merchantRule = await findRuleCategory(admin, userId, payload.type, merchant)
-    if (merchantRule && merchantRule.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+    if (merchantRule && !isUnsortedCategoryName(merchantRule.name)) {
       return {
         categoryId: merchantRule.id,
         categoryName: merchantRule.name,
@@ -1038,7 +1069,7 @@ async function resolveAppleWalletCategory(
 
   if (comment && comment.toLowerCase() !== merchant.toLowerCase()) {
     const commentRule = await findRuleCategory(admin, userId, payload.type, comment)
-    if (commentRule && commentRule.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+    if (commentRule && !isUnsortedCategoryName(commentRule.name)) {
       return {
         categoryId: commentRule.id,
         categoryName: commentRule.name,
@@ -1054,7 +1085,7 @@ async function resolveAppleWalletCategory(
   const keywordCategory = detectCategoryByKeywords(keywordText, payload.type)
   if (keywordCategory) {
     const matched = byName(keywordCategory)
-    if (matched && matched.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+    if (matched && !isUnsortedCategoryName(matched.name)) {
       return {
         categoryId: matched.id,
         categoryName: matched.name,
@@ -1221,7 +1252,7 @@ async function claimTransactionFallback(
       isCategoryUndefined(existing.category_id, existing.category_name) &&
       payload.category_id &&
       payload.category_name.trim() !== '' &&
-      payload.category_name.trim().toLowerCase() !== UNSORTED_CATEGORY_NAME
+      !isUnsortedCategoryName(payload.category_name)
     ) {
       updates.category_id = payload.category_id
       updates.category_name = payload.category_name
@@ -1413,7 +1444,7 @@ Deno.serve(async (req) => {
       const url = new URL(req.url)
       const filterType = normalizeType(url.searchParams.get('type') ?? undefined)
       const categories = await loadUserCategories(admin, userId, filterType)
-      const selectable = categories.filter((c) => c.name.toLowerCase() !== UNSORTED_CATEGORY_NAME)
+      const selectable = categories.filter((c) => !isUnsortedCategoryName(c.name))
 
       return json({
         names: buildSelectableNames(categories),
@@ -1469,7 +1500,7 @@ Deno.serve(async (req) => {
       if (
         requestedCategory &&
         requestedCategory !== AUTO_CATEGORY_LABEL &&
-        requestedCategory.toLowerCase() !== UNSORTED_CATEGORY_NAME
+        !isUnsortedCategoryName(requestedCategory)
       ) {
         const userCategories = await loadUserCategories(admin, userId, txType)
         const allUserCategories = await loadUserCategories(admin, userId, null)
@@ -1488,7 +1519,7 @@ Deno.serve(async (req) => {
       } else if (newComment) {
         // Если нажали «✨ Авто», но дописали комментарий «Что это?» — пробуем подобрать по новому комментарию
         const learned = await findRuleCategory(admin, userId, txType, newComment)
-        if (learned && learned.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+        if (learned && !isUnsortedCategoryName(learned.name)) {
           updates.category_id = learned.id
           updates.category_name = learned.name
           updates.is_reviewed = true
@@ -1585,7 +1616,7 @@ Deno.serve(async (req) => {
 
       if (!isResolved) {
         const learnedCategory = await findRuleCategory(admin, userId, payload.type, payload.comment)
-        if (learnedCategory && learnedCategory.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+        if (learnedCategory && !isUnsortedCategoryName(learnedCategory.name)) {
           payload.category_id = learnedCategory.id
           payload.category_name = learnedCategory.name
           isResolved = true
@@ -1613,7 +1644,7 @@ Deno.serve(async (req) => {
           payload.type,
           payload.merchant_name,
         )
-        if (merchantRule && merchantRule.name.toLowerCase() !== UNSORTED_CATEGORY_NAME) {
+        if (merchantRule && !isUnsortedCategoryName(merchantRule.name)) {
           payload.category_id = merchantRule.id
           payload.category_name = merchantRule.name
           isResolved = true
@@ -1640,6 +1671,7 @@ Deno.serve(async (req) => {
       if (!isResolved) {
         const unsortedCat =
           findCategoryByName(userCategories, allUserCategories, 'Не разобрано') ??
+          findCategoryByName(userCategories, allUserCategories, 'Без категории') ??
           findCategoryByName(userCategories, allUserCategories, 'Прочее')
         if (unsortedCat) {
           payload.category_id = unsortedCat.id

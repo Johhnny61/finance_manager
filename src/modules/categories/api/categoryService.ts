@@ -1,4 +1,8 @@
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import {
+  isUncategorizedCategoryName,
+  UNCATEGORIZED_CATEGORY_KEY,
+} from '@/shared/lib/categoryIdentity'
 import type { MoneyKind } from '@/shared/model/database'
 import type { Category, CreateCategoryDTO, UpdateCategoryDTO } from '../model/types'
 
@@ -16,6 +20,10 @@ export interface CategoryMutationOptions {
 /** Оставляет категории подходящего типа, включая общие для прихода и расхода. */
 export function filterCategoriesByType(categories: Category[], txType: MoneyKind): Category[] {
   return categories.filter((category) => {
+    // «Не разобрано» — общая служебная категория, доступная и для прихода, и для расхода.
+    if (isUncategorizedCategoryName(category.name)) {
+      return true
+    }
     const type = category.kind
     return type === txType || type === 'both'
   })
@@ -35,18 +43,33 @@ function filterHiddenCategories(categories: Category[], hiddenIds: readonly stri
   )
 }
 
+function categoryDedupeKey(category: Category): string {
+  const name = normalizeName(category.name)
+  // «Не разобрано»/«Без категории» могут прийти из разных источников с
+  // type='expense'/'income'/'both' — в интерфейсе это один служебный бакет.
+  return isUncategorizedCategoryName(name)
+    ? UNCATEGORIZED_CATEGORY_KEY
+    : `${category.kind}:${name}`
+}
+
 function dedupeCategories(categories: Category[]): Category[] {
   const seen = new Map<string, Category>()
 
   for (const category of categories) {
-    const key = `${category.kind}:${normalizeName(category.name)}`
+    const key = categoryDedupeKey(category)
     const existing = seen.get(key)
     if (!existing) {
       seen.set(key, category)
       continue
     }
-    // Личная категория важнее системной с тем же названием.
-    if (existing.user_id === null && category.user_id !== null) {
+    // Личная категория важнее системной с тем же названием; при равном
+    // приоритете общая ('both') важнее узкой.
+    if (
+      (existing.user_id === null && category.user_id !== null) ||
+      (existing.user_id === category.user_id &&
+        existing.kind !== 'both' &&
+        category.kind === 'both')
+    ) {
       seen.set(key, category)
     }
   }
@@ -169,15 +192,18 @@ async function copySystemCategory(
 
   await reassignTransactions(source.id, created.id, created.name)
 
-  // Исходная системная категория (и возможные системные дубли с тем же
-  // названием/типом) скрывается только в профиле текущего пользователя.
+  // Исходная системная категория (и возможные системные дубли/алиасы)
+  // скрывается только в профиле текущего пользователя.
   const hiddenIds = new Set<string>([source.id])
+  const sourceUncategorized = isUncategorizedCategoryName(source.name)
   for (const item of visibleRows) {
-    if (
-      item.user_id === null &&
-      item.kind === source.kind &&
-      normalizeName(item.name) === normalizeName(source.name)
-    ) {
+    if (item.user_id !== null) {
+      continue
+    }
+    const isDuplicate = sourceUncategorized
+      ? isUncategorizedCategoryName(item.name)
+      : normalizeName(item.name) === normalizeName(source.name)
+    if (isDuplicate) {
       hiddenIds.add(item.id)
     }
   }
@@ -208,8 +234,11 @@ export const categoryService = {
     }
 
     const categories = await loadVisibleCategories(userId)
-    const duplicate = categories.some(
-      (category) => normalizeName(category.name) === normalizeName(name),
+    const targetUncategorized = isUncategorizedCategoryName(name)
+    const duplicate = categories.some((category) =>
+      targetUncategorized
+        ? isUncategorizedCategoryName(category.name)
+        : normalizeName(category.name) === normalizeName(name),
     )
     if (duplicate) {
       throw new Error('Категория с таким названием уже есть')
@@ -253,11 +282,15 @@ export const categoryService = {
 
     if (trimmedName !== undefined) {
       const targetName = normalizeName(trimmedName)
+      const targetUncategorized = isUncategorizedCategoryName(trimmedName)
       const duplicate = categories.some((item) => {
         if (item.id === category.id) {
           return false
         }
-        if (normalizeName(item.name) !== targetName) {
+        const matches = targetUncategorized
+          ? isUncategorizedCategoryName(item.name)
+          : normalizeName(item.name) === targetName
+        if (!matches) {
           return false
         }
         // Системные дубли исходной категории будут скрыты вместе с ней.

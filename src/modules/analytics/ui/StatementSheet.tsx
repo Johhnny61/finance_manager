@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Category } from '@/modules/categories'
 import { TransactionList, transactionService, type Transaction } from '@/modules/transactions'
 import { subscribeFinanceChanges } from '@/shared/api/financeEvents'
+import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { cn } from '@/shared/lib/cn'
 import { formatKgs, toDateKey } from '@/shared/lib/formatters'
 import { usePresence } from '@/shared/lib/usePresence'
@@ -72,11 +73,21 @@ function formatDateLabel(parts: DateParts): string {
   return `${parts.day} ${SHORT_MONTHS[parts.month - 1] ?? ''} ${parts.year}`
 }
 
-function statementCategoryKey(transaction: Transaction): string {
-  if (transaction.category_id) {
-    return transaction.category_id
-  }
-  return `name:${(transaction.category_name ?? '').trim() || 'Без категории'}`
+function statementCategoryKey(
+  transaction: Transaction,
+  categoryById: ReadonlyMap<string, Category>,
+  categoryByName: ReadonlyMap<string, Category>,
+): string {
+  const rawName = transaction.category_name?.trim() ?? ''
+  const resolved =
+    (transaction.category_id
+      ? categoryById.get(transaction.category_id)
+      : undefined) ??
+    (rawName ? categoryByName.get(rawName.toLowerCase()) : undefined)
+  return categoryIdentityKey(
+    resolved?.id ?? transaction.category_id,
+    resolved?.name ?? transaction.category_name,
+  )
 }
 
 export function StatementSheet(props: StatementSheetProps) {
@@ -188,20 +199,33 @@ function StatementSheetContent({
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   )
+  const categoryByName = useMemo(
+    () =>
+      new Map(
+        categories.map((category) => [
+          category.name.trim().toLowerCase(),
+          category,
+        ]),
+      ),
+    [categories],
+  )
 
   const categoryChips = useMemo<CategoryChip[]>(() => {
     const chips = new Map<string, CategoryChip>()
 
     for (const transaction of typeTransactions) {
-      const key = statementCategoryKey(transaction)
+      const key = statementCategoryKey(transaction, categoryById, categoryByName)
       if (chips.has(key)) {
         continue
       }
 
-      const category = transaction.category_id
-        ? categoryById.get(transaction.category_id)
-        : undefined
-      const fallbackName = (transaction.category_name ?? '').trim() || 'Без категории'
+      const rawName = transaction.category_name?.trim() ?? ''
+      const category =
+        (transaction.category_id
+          ? categoryById.get(transaction.category_id)
+          : undefined) ??
+        (rawName ? categoryByName.get(rawName.toLowerCase()) : undefined)
+      const fallbackName = rawName || 'Без категории'
       chips.set(key, {
         key,
         name: category?.name ?? fallbackName,
@@ -210,7 +234,7 @@ function StatementSheetContent({
     }
 
     return [...chips.values()].toSorted((a, b) => a.name.localeCompare(b.name, 'ru'))
-  }, [categoryById, typeTransactions])
+  }, [categoryById, categoryByName, typeTransactions])
 
   useEffect(() => {
     if (selectedCategory && !categoryChips.some((chip) => chip.key === selectedCategory)) {
@@ -222,10 +246,12 @@ function StatementSheetContent({
     () =>
       selectedCategory
         ? typeTransactions.filter(
-            (transaction) => statementCategoryKey(transaction) === selectedCategory,
+            (transaction) =>
+              statementCategoryKey(transaction, categoryById, categoryByName) ===
+              selectedCategory,
           )
         : typeTransactions,
-    [selectedCategory, typeTransactions],
+    [categoryById, categoryByName, selectedCategory, typeTransactions],
   )
 
   const totals = useMemo(() => {

@@ -14,7 +14,11 @@ import {
   usePeriodSummary,
   type CategoryShare,
 } from '@/modules/analytics'
-import { CategoriesSheet, useCategories } from '@/modules/categories'
+import {
+  CategoriesSheet,
+  useCategories,
+  type Category,
+} from '@/modules/categories'
 import { BalanceSheet } from '@/modules/profile'
 import {
   AddTransactionSheet,
@@ -37,12 +41,15 @@ import {
   toDateKey,
   toLocalDateKey,
 } from '@/shared/lib/formatters'
+import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { useBalanceVisibility } from '@/shared/lib/useBalanceVisibility'
-import { sortBanks } from '@/shared/model/banks'
+import { useTrackedBanks } from '@/shared/lib/useTrackedBanks'
+import { buildBankOptions } from '@/shared/model/banks'
 import type { DbBankId, MoneyKind } from '@/shared/model/database'
 import { Amount } from '@/shared/ui/Amount'
 import { BalanceEyeButton, balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
 import { FadeIn } from '@/shared/ui/FadeIn'
+import { PageShell } from '@/shared/ui/PageShell'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import { SkeletonText } from '@/shared/ui/Skeleton'
 
@@ -64,17 +71,24 @@ const PERIOD_OPTIONS: ReadonlyArray<{ value: PeriodMode; label: string }> = [
 ]
 
 function categoryShareKey(item: CategoryShare): string {
-  if (item.category_id) {
-    return item.category_id
-  }
-  return `name:${item.category_name.trim() || 'Без категории'}`
+  return categoryIdentityKey(item.category_id, item.category_name)
 }
 
-function transactionCategoryKey(transaction: Transaction): string {
-  if (transaction.category_id) {
-    return transaction.category_id
-  }
-  return `name:${(transaction.category_name ?? '').trim() || 'Без категории'}`
+function transactionCategoryKey(
+  transaction: Transaction,
+  categoryById: ReadonlyMap<string, Category>,
+  categoryByName: ReadonlyMap<string, Category>,
+): string {
+  const rawName = transaction.category_name?.trim() ?? ''
+  const resolved =
+    (transaction.category_id
+      ? categoryById.get(transaction.category_id)
+      : undefined) ??
+    (rawName ? categoryByName.get(rawName.toLowerCase()) : undefined)
+  return categoryIdentityKey(
+    resolved?.id ?? transaction.category_id,
+    resolved?.name ?? transaction.category_name,
+  )
 }
 
 function PeriodTotalsSkeleton() {
@@ -114,7 +128,7 @@ export function HomePage() {
   const [drilldownOpen, setDrilldownOpen] = useState(false)
   const [balance, setBalance] = useState<number | null>(null)
   const [bankFilter, setBankFilter] = useState<DbBankId | 'all'>('all')
-  const [trackedBanks, setTrackedBanks] = useState<DbBankId[]>([])
+  const trackedBanks = useTrackedBanks()
 
   const range = useMemo<PeriodRange>(() => {
     if (periodMode === 'week') {
@@ -126,13 +140,35 @@ export function HomePage() {
     return { from: monthStartKey, to: todayKey }
   }, [customFrom, customTo, monthStartKey, periodMode, todayKey, weekStartKey])
 
+  const { categories, addCategory } = useCategories()
+  const categoryById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories],
+  )
+  const categoryByName = useMemo(
+    () =>
+      new Map(
+        categories.map((category) => [
+          category.name.trim().toLowerCase(),
+          category,
+        ]),
+      ),
+    [categories],
+  )
+  const { transactions, loading: transactionsLoading } = useTransactionJournal()
+  const bankOptions = useMemo(
+    () => buildBankOptions(trackedBanks, transactions),
+    [trackedBanks, transactions],
+  )
+  const activeBankFilter: DbBankId | 'all' =
+    bankFilter !== 'all' && !bankOptions.includes(bankFilter)
+      ? 'all'
+      : bankFilter
   const { summary, loading: summaryLoading } = usePeriodSummary(
     range.from,
     range.to,
-    bankFilter,
+    activeBankFilter,
   )
-  const { categories, addCategory } = useCategories()
-  const { transactions, loading: transactionsLoading } = useTransactionJournal()
   const remote = isSupabaseConfigured()
   const demo = !remote
 
@@ -238,14 +274,6 @@ export function HomePage() {
           return
         }
 
-        if (profile) {
-          setTrackedBanks(
-            profile.tracked_banks.length > 0
-              ? profile.tracked_banks
-              : [profile.primary_bank],
-          )
-        }
-
         const needsInitialBalance =
           profile !== null && !profile.initial_balance_set && rows.length === 0
 
@@ -278,35 +306,35 @@ export function HomePage() {
       if (key < from || key > to) {
         return false
       }
-      return bankFilter === 'all' || transaction.bank === bankFilter
+      return activeBankFilter === 'all' || transaction.bank === activeBankFilter
     })
-  }, [bankFilter, range, transactions])
-
-  const bankOptions = useMemo(() => {
-    if (trackedBanks.length > 0) {
-      return sortBanks(trackedBanks)
-    }
-    const fromTransactions = transactions
-      .map((transaction) => transaction.bank)
-      .filter((bank): bank is DbBankId => Boolean(bank))
-    return sortBanks(Array.from(new Set(fromTransactions)))
-  }, [trackedBanks, transactions])
+  }, [activeBankFilter, range, transactions])
 
   const bankBalances = useMemo(() => {
-    const result = new Map<DbBankId, number | null>()
+    const latest = new Map<DbBankId, { balance: number; time: number }>()
     for (const transaction of transactions) {
-      if (!transaction.bank || result.has(transaction.bank)) {
+      if (
+        !transaction.bank ||
+        typeof transaction.balance !== 'number' ||
+        !Number.isFinite(transaction.balance)
+      ) {
         continue
       }
-      if (
-        typeof transaction.balance === 'number' &&
-        Number.isFinite(transaction.balance)
-      ) {
-        result.set(transaction.bank, transaction.balance)
+      const time = new Date(transaction.occurred_at).getTime()
+      const current = latest.get(transaction.bank)
+      if (!current || (Number.isFinite(time) && time > current.time)) {
+        latest.set(transaction.bank, {
+          balance: transaction.balance,
+          time: Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY,
+        })
       }
     }
+    const result = new Map<DbBankId, number | null>()
+    for (const bank of bankOptions) {
+      result.set(bank, latest.get(bank)?.balance ?? null)
+    }
     return result
-  }, [transactions])
+  }, [bankOptions, transactions])
 
   const recentTransactions = useMemo(
     () => rangeTransactions.slice(0, 10),
@@ -314,8 +342,8 @@ export function HomePage() {
   )
 
   const handleBankSelect = (nextBank: DbBankId | 'all') => {
-    setBankFilter((current) =>
-      nextBank !== 'all' && current === nextBank ? 'all' : nextBank,
+    setBankFilter(
+      nextBank !== 'all' && activeBankFilter === nextBank ? 'all' : nextBank,
     )
   }
 
@@ -339,9 +367,13 @@ export function HomePage() {
     return rangeTransactions.filter(
       (transaction) =>
         transaction.kind === 'expense' &&
-        transactionCategoryKey(transaction) === drilldown.key,
+        transactionCategoryKey(
+          transaction,
+          categoryById,
+          categoryByName,
+        ) === drilldown.key,
     )
-  }, [drilldown, rangeTransactions])
+  }, [categoryById, categoryByName, drilldown, rangeTransactions])
 
   const openCategory = (item: CategoryShare) => {
     if (item.amount <= 0) {
@@ -395,8 +427,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="mb-5 flex items-end justify-between gap-3 pr-12">
+    <>
+      <PageShell>
+        <header className="mb-5 flex items-end justify-between gap-3 pr-12">
         <div className="min-w-0">
           <h1 className="truncate whitespace-nowrap text-[26px] font-bold tracking-tight min-[380px]:text-[32px]">
             Мои финансы
@@ -434,7 +467,7 @@ export function HomePage() {
       {bankOptions.length > 0 ? (
         <BankCards
           banks={bankOptions}
-          active={bankFilter}
+          active={activeBankFilter}
           totalBalance={balance}
           balances={bankBalances}
           hidden={hidden}
@@ -460,7 +493,7 @@ export function HomePage() {
                   value={customFrom}
                   onChange={(event) => changeCustomFrom(event.target.value)}
                   aria-label="Дата с"
-                  className="box-border h-11 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[14px] tabular-nums text-white outline-none"
+                  className="box-border h-11 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[16px] tabular-nums text-white outline-none"
                   style={{ colorScheme: 'dark' }}
                 />
               </span>
@@ -473,7 +506,7 @@ export function HomePage() {
                   value={customTo}
                   onChange={(event) => changeCustomTo(event.target.value)}
                   aria-label="Дата по"
-                  className="box-border h-11 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[14px] tabular-nums text-white outline-none"
+                  className="box-border h-11 w-full min-w-0 max-w-full appearance-none bg-transparent px-3 text-[16px] tabular-nums text-white outline-none"
                   style={{ colorScheme: 'dark' }}
                 />
               </span>
@@ -494,7 +527,7 @@ export function HomePage() {
             <CategoryBreakdownSkeleton />
           </>
         ) : summary ? (
-          <FadeIn key={`${range.from}..${range.to}..${bankFilter}`} className="space-y-3">
+          <FadeIn key={`${range.from}..${range.to}..${activeBankFilter}`} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -563,13 +596,14 @@ export function HomePage() {
             onSelect={selectTransaction}
             onSelectCategory={selectCategory}
             emptyMessage={
-              bankFilter === 'all'
+              activeBankFilter === 'all'
                 ? 'За этот период операций нет'
                 : 'У этого банка операций за период нет'
             }
           />
         )}
       </section>
+      </PageShell>
 
       <QuickAddFab onManual={() => setAdding(true)} onVoice={() => setQuickOpen(true)} />
 
@@ -606,6 +640,6 @@ export function HomePage() {
         onClose={() => setCategoriesOpen(false)}
       />
       <BalanceSheet open={welcomeOpen} mode="welcome" onClose={closeWelcome} />
-    </div>
+    </>
   )
 }

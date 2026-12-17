@@ -5,7 +5,8 @@ import { notificationService } from '@/modules/notifications'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { Amount } from '@/shared/ui/Amount'
-import type { Transaction } from '../model/types'
+import { SegmentedControl } from '@/shared/ui/SegmentedControl'
+import type { Transaction, TransactionKind } from '../model/types'
 import { saveCategoryRule } from '../api/categoryRules'
 import { transactionService } from '../api/transactionService'
 
@@ -60,6 +61,7 @@ export function TransactionEditSheet({
   focusField = null,
 }: TransactionEditSheetProps) {
   const [shown, setShown] = useState<Transaction | null>(transaction)
+  const [kind, setKind] = useState<TransactionKind>('expense')
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [comment, setComment] = useState('')
   const [saving, setSaving] = useState(false)
@@ -73,6 +75,7 @@ export function TransactionEditSheet({
       return
     }
     setShown(transaction)
+    setKind(transaction.kind)
     setCategoryId(transaction.category_id ?? null)
     setComment(initialComment(transaction))
   }, [transaction])
@@ -144,6 +147,15 @@ export function TransactionEditSheet({
         .join(' · ')
     : ''
 
+  const changeKind = (next: TransactionKind) => {
+    if (next === kind) {
+      return
+    }
+    setKind(next)
+    // Категории приходов и расходов различаются — при смене типа выбор сбрасываем.
+    setCategoryId(null)
+  }
+
   const save = async () => {
     if (!transaction) {
       return
@@ -154,9 +166,13 @@ export function TransactionEditSheet({
         ? categories.find((item) => item.id === categoryId)
         : undefined
       const nextCategoryId = selectedCategory?.id ?? null
+      const kindChanged = kind !== transaction.kind
       await transactionService.update(transaction.id, {
+        kind,
         category_id: nextCategoryId,
-        category_name: selectedCategory?.name ?? transaction.category_name ?? 'Прочее',
+        category_name:
+          selectedCategory?.name ??
+          (kindChanged ? 'Прочее' : (transaction.category_name ?? 'Прочее')),
         comment,
         is_reviewed: true,
         ai_suggested_category: false,
@@ -171,10 +187,13 @@ export function TransactionEditSheet({
       const shouldLearn =
         nextCategoryId &&
         comment.trim() &&
-        (categoryChanged || commentChanged || !transaction.is_reviewed)
+        (categoryChanged ||
+          commentChanged ||
+          kindChanged ||
+          !transaction.is_reviewed)
       if (shouldLearn) {
         await saveCategoryRule({
-          kind: transaction.kind,
+          kind,
           comment,
           categoryId: nextCategoryId,
         }).catch(() => undefined)
@@ -203,13 +222,24 @@ export function TransactionEditSheet({
     <>
       <BottomSheet open={Boolean(transaction)} title="Операция" onClose={onClose}>
         <div className="mb-4 text-center">
-          <Amount value={active.amount} kind={active.kind} signed size="xl" />
+          <Amount value={active.amount} kind={kind} signed size="xl" />
           {merchantLine ? (
             <p className="mt-1.5 text-[13px] text-zinc-500">{merchantLine}</p>
           ) : null}
         </div>
 
-        {active.ai_suggested_category && !active.is_reviewed ? (
+        <SegmentedControl
+          value={kind}
+          onChange={changeKind}
+          compact
+          className="mb-4"
+          options={[
+            { value: 'expense', label: 'Расход' },
+            { value: 'income', label: 'Доход' },
+          ]}
+        />
+
+        {active.ai_suggested_category && !active.is_reviewed && kind === active.kind ? (
           <div className="mb-4 flex items-start gap-2.5 rounded-2xl bg-amber-400/10 p-3.5 ring-1 ring-amber-400/20">
             <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300">
               <Sparkles size={14} />
@@ -224,7 +254,7 @@ export function TransactionEditSheet({
           <p className="mb-2 text-[13px] font-medium text-zinc-500">Категория</p>
           <CategoryPicker
             categories={categories}
-            kind={active.kind}
+            kind={kind}
             value={categoryId}
             onChange={setCategoryId}
             onCreate={() => setNewCategoryOpen(true)}
@@ -264,7 +294,7 @@ export function TransactionEditSheet({
       </BottomSheet>
       <NewCategorySheet
         open={newCategoryOpen && Boolean(transaction)}
-        kind={active.kind}
+        kind={kind}
         onClose={() => setNewCategoryOpen(false)}
         onCreated={(category) => {
           setCategoryId(category.id)

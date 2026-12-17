@@ -7,6 +7,7 @@
 import { ChevronRight, Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { CategoryIcon } from '@/modules/categories'
+import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { cn } from '@/shared/lib/cn'
 import { formatKgsPlain } from '@/shared/lib/formatters'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
@@ -28,10 +29,7 @@ interface CategoryBreakdownProps {
 }
 
 function shareCategoryKey(item: CategoryShare): string {
-  if (item.category_id) {
-    return item.category_id
-  }
-  return `name:${item.category_name.trim() || 'Без категории'}`
+  return categoryIdentityKey(item.category_id, item.category_name)
 }
 
 export function CategoryBreakdownSkeleton() {

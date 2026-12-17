@@ -25,6 +25,22 @@ export function useNotifications(): UseNotificationsResult {
   const [loading, setLoading] = useState(true)
   const requestSeqRef = useRef(0)
   const mountedRef = useRef(true)
+  const clearingRef = useRef(false)
+  const clearPromiseRef = useRef<Promise<void> | null>(null)
+  const pendingIdRef = useRef(new Map<string, number>())
+  const pendingTxRef = useRef(new Map<string, number>())
+
+  const hold = (map: Map<string, number>, key: string) => {
+    map.set(key, (map.get(key) ?? 0) + 1)
+  }
+  const release = (map: Map<string, number>, key: string) => {
+    const next = (map.get(key) ?? 0) - 1
+    if (next > 0) {
+      map.set(key, next)
+    } else {
+      map.delete(key)
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true
@@ -38,11 +54,23 @@ export function useNotifications(): UseNotificationsResult {
     requestSeqRef.current = seq
     try {
       const result = await notificationService.list()
-      if (!mountedRef.current || seq !== requestSeqRef.current) {
+      if (
+        !mountedRef.current ||
+        seq !== requestSeqRef.current ||
+        clearingRef.current
+      ) {
         return
       }
-      setNotifications(result.items)
-      setUnreadCount(result.unreadCount)
+      // Не даём уже закрытому в UI уведомлению вернуться из устаревшего
+      // realtime/focus-refresh, пока запись read_at ещё не подтверждена.
+      const items = result.items.filter(
+        (item) =>
+          !pendingIdRef.current.has(item.id) &&
+          !(item.transaction_id && pendingTxRef.current.has(item.transaction_id)),
+      )
+      const hidden = result.items.length - items.length
+      setNotifications(items)
+      setUnreadCount(Math.max(0, result.unreadCount - hidden))
     } catch (error) {
       console.error('Не удалось загрузить уведомления', error)
     } finally {
@@ -132,6 +160,7 @@ export function useNotifications(): UseNotificationsResult {
 
   const markRead = useCallback(
     async (id: string) => {
+      hold(pendingIdRef.current, id)
       const target = notifications.find((item) => item.id === id)
       if (target) {
         setNotifications((items) => items.filter((item) => item.id !== id))
@@ -142,14 +171,18 @@ export function useNotifications(): UseNotificationsResult {
         await notificationService.markRead(id)
       } catch (error) {
         console.error('Не удалось отметить уведомление прочитанным', error)
+        release(pendingIdRef.current, id)
         void refresh()
+        return
       }
+      release(pendingIdRef.current, id)
     },
     [notifications, refresh],
   )
 
   const markReadByTransaction = useCallback(
     async (transactionId: string) => {
+      hold(pendingTxRef.current, transactionId)
       const affected = notifications.filter(
         (item) => item.transaction_id === transactionId,
       )
@@ -165,25 +198,48 @@ export function useNotifications(): UseNotificationsResult {
         await notificationService.markReadByTransaction(transactionId)
       } catch (error) {
         console.error('Не удалось отметить уведомление операции прочитанным', error)
+        release(pendingTxRef.current, transactionId)
         void refresh()
+        return
       }
+      release(pendingTxRef.current, transactionId)
     },
     [notifications, refresh],
   )
 
   const clearAll = useCallback(async () => {
-    const previous = notifications
-    setNotifications([])
-    setUnreadCount(0)
-
-    try {
-      await notificationService.clearAll()
-    } catch (error) {
-      console.error('Не удалось очистить уведомления', error)
-      setNotifications(previous)
-      void refresh()
+    if (clearPromiseRef.current) {
+      return clearPromiseRef.current
     }
-  }, [notifications, refresh])
+
+    const run = (async () => {
+      const previous = notifications
+      const previousUnread = unreadCount
+      clearingRef.current = true
+      // Инвалидируем уже летящие refresh, чтобы они не вернули старый список.
+      requestSeqRef.current += 1
+      setNotifications([])
+      setUnreadCount(0)
+
+      try {
+        await notificationService.clearAll()
+        clearingRef.current = false
+      } catch (error) {
+        clearingRef.current = false
+        console.error('Не удалось очистить уведомления', error)
+        if (mountedRef.current) {
+          setNotifications(previous)
+          setUnreadCount(previousUnread)
+        }
+        void refresh()
+      } finally {
+        clearPromiseRef.current = null
+      }
+    })()
+
+    clearPromiseRef.current = run
+    return run
+  }, [notifications, refresh, unreadCount])
 
   return {
     notifications,

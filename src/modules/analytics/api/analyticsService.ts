@@ -1,4 +1,5 @@
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { inMonth, toDateKey } from '@/shared/lib/formatters'
 import type { DbBankId, DbCategory, DbTransaction, MoneyKind } from '@/shared/model/database'
 import type { CategoryShare, MonthlySummary, PeriodSummary } from '../model/types'
@@ -9,13 +10,6 @@ const UNCATEGORIZED_ICON = 'circle-ellipsis'
 function normalizedCategoryName(value: string | null | undefined): string {
   const trimmed = (value ?? '').trim()
   return trimmed || 'Без категории'
-}
-
-function categoryShareKey(row: DbTransaction): string {
-  if (row.category_id) {
-    return row.category_id
-  }
-  return `name:${normalizedCategoryName(row.category_name)}`
 }
 
 function buildCategoryShares(
@@ -35,14 +29,17 @@ function buildCategoryShares(
       continue
     }
 
-    const key = categoryShareKey(row)
     const rawName = normalizedCategoryName(row.category_name)
     const category =
       (row.category_id ? categoryById.get(row.category_id) : undefined) ??
       (row.category_name ? categoryByName.get(rawName.toLowerCase()) : undefined)
+    const resolvedName = category?.name ?? rawName
+    // Резолвим id по названию, чтобы операции с category_id и без него
+    // попадали в один бакет; «Не разобрано» склеивается отдельно.
+    const key = categoryIdentityKey(category?.id ?? row.category_id, resolvedName)
     const current = buckets.get(key) ?? {
-      category_id: row.category_id,
-      category_name: category?.name ?? rawName,
+      category_id: category?.id ?? row.category_id,
+      category_name: resolvedName,
       color: category?.color ?? UNCATEGORIZED_COLOR,
       icon: category?.icon ?? UNCATEGORIZED_ICON,
       amount: 0,
@@ -177,10 +174,10 @@ export const analyticsService = {
 
     const normalizedFrom = from <= to ? from : to
     const normalizedTo = from <= to ? to : from
-    const scopedTransactions =
-      bank && bank !== 'all'
-        ? transactions.filter((row) => row.bank === bank)
-        : transactions
+    const selectedBank = bank && bank !== 'all' ? bank : null
+    const scopedTransactions = selectedBank
+      ? transactions.filter((row) => row.bank === selectedBank)
+      : transactions
     const summary = toPeriodSummary(
       scopedTransactions,
       categories,
@@ -190,7 +187,7 @@ export const analyticsService = {
 
     let totalIncome = 0
     let totalExpense = 0
-    for (const row of transactions) {
+    for (const row of scopedTransactions) {
       if (row.kind === 'income') {
         totalIncome += row.amount
       } else {
@@ -198,9 +195,32 @@ export const analyticsService = {
       }
     }
 
+    // Для выбранного банка берём его последний известный баланс, иначе —
+    // накопленный итог только по операциям этого банка (без общего initial_balance).
+    let latestBankBalance: number | null = null
+    let latestBankBalanceTime = Number.NEGATIVE_INFINITY
+    if (selectedBank) {
+      for (const row of scopedTransactions) {
+        if (
+          typeof row.balance !== 'number' ||
+          !Number.isFinite(row.balance)
+        ) {
+          continue
+        }
+        const time = new Date(row.occurred_at).getTime()
+        if (Number.isFinite(time) && time > latestBankBalanceTime) {
+          latestBankBalanceTime = time
+          latestBankBalance = row.balance
+        }
+      }
+    }
+
+    const fallbackBalance =
+      (selectedBank ? 0 : (profile?.initial_balance ?? 0)) + totalIncome - totalExpense
+
     return {
       ...summary,
-      balance: (profile?.initial_balance ?? 0) + totalIncome - totalExpense,
+      balance: latestBankBalance ?? fallbackBalance,
     }
   },
 }

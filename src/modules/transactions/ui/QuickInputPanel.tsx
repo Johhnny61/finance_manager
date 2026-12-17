@@ -405,7 +405,7 @@ export function QuickInputPanel({
                         updateOperation(operation.key, { categoryId: event.target.value })
                       }
                       aria-label="Категория"
-                      className="h-9 min-w-0 flex-1 rounded-xl bg-zinc-800 px-2 text-[13px] text-zinc-200 outline-none [&>option]:bg-zinc-900"
+                      className="h-9 min-w-0 flex-1 rounded-xl bg-zinc-800 px-2 text-[16px] text-zinc-200 outline-none [&>option]:bg-zinc-900"
                     >
                       {available.map((category) => (
                         <option key={category.id} value={category.id}>
@@ -420,7 +420,7 @@ export function QuickInputPanel({
                         updateOperation(operation.key, { occurredAt: event.target.value })
                       }
                       aria-label="Дата операции"
-                      className="box-border h-9 min-w-0 max-w-full flex-1 appearance-none rounded-xl bg-zinc-800 px-2 text-[12px] text-zinc-200 outline-none"
+                      className="box-border h-9 min-w-0 max-w-full flex-1 appearance-none rounded-xl bg-zinc-800 px-2 text-[16px] text-zinc-200 outline-none"
                     />
                   </div>
 
@@ -430,7 +430,7 @@ export function QuickInputPanel({
                       updateOperation(operation.key, { comment: event.target.value })
                     }
                     placeholder="Комментарий"
-                    className="mt-2 h-9 w-full rounded-xl bg-zinc-800 px-3 text-[14px] text-white outline-none placeholder:text-zinc-600"
+                    className="mt-2 h-9 w-full rounded-xl bg-zinc-800 px-3 text-[16px] text-white outline-none placeholder:text-zinc-600"
                   />
                 </div>
               )

@@ -197,6 +197,7 @@ const demoAdapter: FinanceAdapter = {
       created_at: new Date().toISOString(),
     }
     setDemoCategories([...existing, row])
+    notifyFinanceChanges()
     return row
   },
   async updateCategory(id, payload, userId) {
@@ -211,6 +212,7 @@ const demoAdapter: FinanceAdapter = {
     }
     const next: DbCategory = { ...current, ...payload }
     setDemoCategories(rows.map((row) => (row.id === id ? next : row)))
+    notifyFinanceChanges()
     return next
   },
   async deleteCategory(id, userId) {
@@ -224,6 +226,7 @@ const demoAdapter: FinanceAdapter = {
       throw new Error('Эту категорию нельзя удалить')
     }
     setDemoCategories(rows.filter((row) => row.id !== id))
+    notifyFinanceChanges()
   },
   async listTransactions() {
     return getDemoTransactions().toSorted(
@@ -250,6 +253,7 @@ const demoAdapter: FinanceAdapter = {
       ai_suggested_category: false,
     }
     setDemoTransactions([row, ...getDemoTransactions()])
+    notifyFinanceChanges()
     return row
   },
   async updateTransaction(id, payload) {
@@ -260,10 +264,12 @@ const demoAdapter: FinanceAdapter = {
     }
     const next: DbTransaction = { ...current, ...payload }
     setDemoTransactions(rows.map((row) => (row.id === id ? next : row)))
+    notifyFinanceChanges()
     return next
   },
   async deleteTransaction(id) {
     setDemoTransactions(getDemoTransactions().filter((row) => row.id !== id))
+    notifyFinanceChanges()
   },
   async getProfile() {
     return getDemoProfile()

@@ -192,7 +192,7 @@ export function TopNotificationBar() {
           triggerHaptic('light')
           setOpen((current) => !current)
         }}
-        className="fixed right-4 top-[calc(0.75rem_+_env(safe-area-inset-top))] z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-zinc-300 shadow-lg backdrop-blur-xl transition-transform duration-150 active:scale-95"
+        className="fixed right-[max(1rem,env(safe-area-inset-right))] top-[calc(0.75rem_+_env(safe-area-inset-top))] z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-zinc-300 shadow-lg backdrop-blur-xl transition-transform duration-150 active:scale-95"
       >
         <Bell size={18} />
         {unreadCount > 0 ? (

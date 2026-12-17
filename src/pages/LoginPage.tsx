@@ -8,6 +8,7 @@ import {
 } from '@/shared/api/auth'
 import { getTelegramInitData } from '@/shared/model/telegram'
 import { Button } from '@/shared/ui/Button'
+import { PageShell } from '@/shared/ui/PageShell'
 
 type LoginMode = 'idle' | 'auto' | 'starting' | 'waiting'
 
@@ -178,7 +179,11 @@ export function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-lg flex-col bg-black px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+    <PageShell
+      withBottomNav={false}
+      paddingXClassName="px-6"
+      contentClassName="flex min-h-full flex-col"
+    >
       <div className="flex flex-1 flex-col justify-center py-10">
         <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-3xl bg-zinc-900 text-emerald-400">
           <Wallet size={30} strokeWidth={1.8} />
@@ -246,6 +251,6 @@ export function LoginPage() {
           PIN и Face ID хранятся только на этом устройстве. Telegram нужен для входа и синхронизации.
         </p>
       </div>
-    </div>
+    </PageShell>
   )
 }

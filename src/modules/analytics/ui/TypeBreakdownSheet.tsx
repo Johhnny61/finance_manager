@@ -7,6 +7,7 @@ import { Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { Category } from '@/modules/categories'
 import { TransactionList, useTransactions, type Transaction } from '@/modules/transactions'
+import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { cn } from '@/shared/lib/cn'
 import { formatKgsPlain, formatMonthTitle } from '@/shared/lib/formatters'
 import { usePresence } from '@/shared/lib/usePresence'
@@ -37,18 +38,25 @@ interface TypeBreakdownContentProps extends Omit<TypeBreakdownSheetProps, 'type'
   open: boolean
 }
 
-function transactionCategoryKey(transaction: Transaction): string {
-  if (transaction.category_id) {
-    return transaction.category_id
-  }
-  return `name:${(transaction.category_name ?? '').trim() || 'Без категории'}`
+function transactionCategoryKey(
+  transaction: Transaction,
+  categoryById: ReadonlyMap<string, Category>,
+  categoryByName: ReadonlyMap<string, Category>,
+): string {
+  const rawName = transaction.category_name?.trim() ?? ''
+  const resolved =
+    (transaction.category_id
+      ? categoryById.get(transaction.category_id)
+      : undefined) ??
+    (rawName ? categoryByName.get(rawName.toLowerCase()) : undefined)
+  return categoryIdentityKey(
+    resolved?.id ?? transaction.category_id,
+    resolved?.name ?? transaction.category_name,
+  )
 }
 
 function shareCategoryKey(item: CategoryShare): string {
-  if (item.category_id) {
-    return item.category_id
-  }
-  return `name:${item.category_name.trim() || 'Без категории'}`
+  return categoryIdentityKey(item.category_id, item.category_name)
 }
 
 export function TypeBreakdownSheet(props: TypeBreakdownSheetProps) {
@@ -94,6 +102,16 @@ function TypeBreakdownContent({
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   )
+  const categoryByName = useMemo(
+    () =>
+      new Map(
+        categories.map((category) => [
+          category.name.trim().toLowerCase(),
+          category,
+        ]),
+      ),
+    [categories],
+  )
 
   const selectedCategoryName = useMemo(() => {
     if (!selectedCategory) {
@@ -112,7 +130,11 @@ function TypeBreakdownContent({
     const query = search.trim().toLowerCase()
 
     return transactions.filter((transaction) => {
-      if (selectedCategory && transactionCategoryKey(transaction) !== selectedCategory) {
+      if (
+        selectedCategory &&
+        transactionCategoryKey(transaction, categoryById, categoryByName) !==
+          selectedCategory
+      ) {
         return false
       }
       if (!query) {
@@ -129,7 +151,7 @@ function TypeBreakdownContent({
         categoryName.toLowerCase().includes(query)
       )
     })
-  }, [categoryById, search, selectedCategory, transactions])
+  }, [categoryById, categoryByName, search, selectedCategory, transactions])
 
   const typeLabel = type === 'income' ? 'Приход' : 'Расход'
   const monthLabel = formatMonthTitle(year, month).toLocaleLowerCase('ru-RU')

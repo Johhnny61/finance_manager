@@ -7,6 +7,7 @@
 import { PiggyBank, Repeat, Sparkles, Target } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
+import { PageShell } from '@/shared/ui/PageShell'
 
 interface PreviewCardProps {
   icon: LucideIcon
@@ -39,7 +40,7 @@ function PreviewCard({ icon: Icon, title, description, accentClassName }: Previe
 
 export function SavingsPage() {
   return (
-    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
+    <PageShell>
       <header className="mb-6">
         <h1 className="text-[28px] font-bold tracking-tight">Копилка</h1>
       </header>
@@ -91,6 +92,6 @@ export function SavingsPage() {
         <Sparkles size={13} className="text-emerald-400/70" />
         Уже работаем над этим
       </p>
-    </div>
+    </PageShell>
   )
 }

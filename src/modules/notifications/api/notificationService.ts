@@ -53,6 +53,44 @@ async function resolveUserId(): Promise<string | null> {
   }
 }
 
+type ServiceWorkerNotificationMessage =
+  | { type: 'CLEAR_NOTIFICATIONS' }
+  | {
+      type: 'CLOSE_NOTIFICATIONS'
+      notificationIds?: string[]
+      transactionIds?: string[]
+    }
+
+/** Просит service worker закрыть системные уведомления, связанные с in-app. */
+function postServiceWorkerMessage(message: ServiceWorkerNotificationMessage): void {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return
+  }
+
+  const send = (worker: ServiceWorker | null | undefined) => {
+    if (!worker) {
+      return
+    }
+    try {
+      worker.postMessage(message)
+    } catch {
+      // SW мог быть недоступен — in-app состояние всё равно обновлено.
+    }
+  }
+
+  const controller = navigator.serviceWorker.controller
+  if (controller) {
+    send(controller)
+    return
+  }
+
+  void navigator.serviceWorker.ready
+    .then((registration) => {
+      send(registration.active ?? registration.waiting ?? registration.installing)
+    })
+    .catch(() => undefined)
+}
+
 export const notificationService = {
   async list(limit = 50): Promise<{ items: AppNotification[]; unreadCount: number }> {
     if (!isSupabaseConfigured()) {
@@ -65,41 +103,35 @@ export const notificationService = {
     }
 
     const supabase = getSupabaseClient()
-    const [listResult, countResult] = await Promise.all([
-      supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', userId)
-        .is('read_at', null)
-        .order('created_at', { ascending: false })
-        .limit(limit),
-      supabase
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .is('read_at', null),
-    ])
+    // Берём все непрочитанные (с запасом), чтобы dedupe и unreadCount считались
+    // по одному и тому же набору и бейдж не расходился со списком.
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('user_id', userId)
+      .is('read_at', null)
+      .order('created_at', { ascending: false })
+      .limit(Math.max(limit, 500))
 
-    if (listResult.error) {
-      throw listResult.error
+    if (error) {
+      throw error
     }
 
-    const items = dedupeNotifications(
-      ((listResult.data ?? []) as Array<Record<string, unknown>>).map(
-        mapNotificationRow,
-      ),
+    const deduped = dedupeNotifications(
+      ((data ?? []) as Array<Record<string, unknown>>).map(mapNotificationRow),
     )
-    const count =
-      countResult.error || typeof countResult.count !== 'number'
-        ? null
-        : countResult.count
-    const unreadCount =
-      items.length < limit ? items.length : Math.max(count ?? 0, items.length)
 
-    return { items, unreadCount }
+    return {
+      items: deduped.slice(0, limit),
+      unreadCount: deduped.length,
+    }
   },
 
   async markRead(id: string): Promise<void> {
+    postServiceWorkerMessage({
+      type: 'CLOSE_NOTIFICATIONS',
+      notificationIds: [id],
+    })
     if (!isSupabaseConfigured()) {
       return
     }
@@ -123,6 +155,10 @@ export const notificationService = {
   },
 
   async markReadByTransaction(transactionId: string): Promise<void> {
+    postServiceWorkerMessage({
+      type: 'CLOSE_NOTIFICATIONS',
+      transactionIds: [transactionId],
+    })
     if (!isSupabaseConfigured()) {
       return
     }
@@ -146,6 +182,7 @@ export const notificationService = {
   },
 
   async clearAll(): Promise<void> {
+    postServiceWorkerMessage({ type: 'CLEAR_NOTIFICATIONS' })
     if (!isSupabaseConfigured()) {
       return
     }

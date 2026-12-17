@@ -11,33 +11,50 @@
 html,
 body,
 #root {
-  min-height: 100dvh;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
   background: #000;
   color: #fafafa;
 }
 
-html,
 body {
-  overscroll-behavior-y: none;
-}
-
-body {
-  margin: 0;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  -webkit-tap-highlight-color: transparent;
   user-select: none;
+}
+
+#root {
+  isolation: isolate;
 }
 
 input,
 textarea,
+select,
 button {
   font-family: inherit;
 }
 
-input,
-textarea {
-  user-select: text;
+/* Минимум 16px отключает авто-зум iOS Safari при фокусе на поле.
+   В base-слое, чтобы явные крупные размеры (например, суммы) оставались крупнее. */
+@layer base {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+    user-select: text;
+  }
+}
+
+button,
+select {
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* iOS Safari: datetime-local имеет широкую intrinsic-ширину и вылезает за форму. */
@@ -89,11 +106,9 @@ input[type='datetime-local']::-webkit-date-and-time-value {
 @keyframes tab-page-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 

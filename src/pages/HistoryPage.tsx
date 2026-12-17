@@ -10,7 +10,6 @@ import { useCategories } from '@/modules/categories'
 import { HistoryRangeSheet, type DateRange } from '@/modules/history'
 import {
   BankFilters,
-  DEFAULT_BANK_FILTERS,
   TransactionEditSheet,
   TransactionFilters,
   TransactionList,
@@ -26,8 +25,11 @@ import {
   localDateKeyToDate,
   toDateKey,
 } from '@/shared/lib/formatters'
+import { useTrackedBanks } from '@/shared/lib/useTrackedBanks'
+import { buildBankOptions } from '@/shared/model/banks'
 import type { DbBankId } from '@/shared/model/database'
 import { FadeIn } from '@/shared/ui/FadeIn'
+import { PageShell } from '@/shared/ui/PageShell'
 
 export function HistoryPage() {
   const today = useMemo(() => new Date(), [])
@@ -43,6 +45,7 @@ export function HistoryPage() {
 
   const { categories, addCategory } = useCategories()
   const { transactions, loading } = useTransactionJournal()
+  const trackedBanks = useTrackedBanks()
 
   useEffect(() => {
     if (!selected) {
@@ -89,20 +92,23 @@ export function HistoryPage() {
     return transactions.filter((transaction) => inMonth(transaction.occurred_at, year, month))
   }, [activeRange, month, transactions, year])
 
-  const bankOptions = useMemo(() => {
-    const extras = scopedTransactions
-      .map((transaction) => transaction.bank)
-      .filter((bank): bank is DbBankId => Boolean(bank))
-      .filter((bank) => !DEFAULT_BANK_FILTERS.includes(bank))
-    return [...DEFAULT_BANK_FILTERS, ...Array.from(new Set(extras))]
-  }, [scopedTransactions])
+  const bankOptions = useMemo(
+    () => buildBankOptions(trackedBanks, scopedTransactions),
+    [scopedTransactions, trackedBanks],
+  )
+  const activeBankFilter: DbBankId | 'all' =
+    bankFilter !== 'all' && !bankOptions.includes(bankFilter)
+      ? 'all'
+      : bankFilter
 
   const bankScopedTransactions = useMemo(
     () =>
-      bankFilter === 'all'
+      activeBankFilter === 'all'
         ? scopedTransactions
-        : scopedTransactions.filter((transaction) => transaction.bank === bankFilter),
-    [bankFilter, scopedTransactions],
+        : scopedTransactions.filter(
+            (transaction) => transaction.bank === activeBankFilter,
+          ),
+    [activeBankFilter, scopedTransactions],
   )
 
   const filteredTransactions = useMemo(() => {
@@ -141,17 +147,18 @@ export function HistoryPage() {
   const emptyMessage =
     search.trim() || filter !== 'all'
       ? 'По запросу ничего не найдено'
-      : bankFilter !== 'all'
+      : activeBankFilter !== 'all'
         ? 'У этого банка операций нет'
         : activeRange
           ? 'За выбранный период операций нет'
           : 'Операций за этот месяц нет'
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
-      <header className="mb-4">
-        <h1 className="text-[28px] font-bold tracking-tight">История</h1>
-      </header>
+    <>
+      <PageShell>
+        <header className="mb-4">
+          <h1 className="text-[28px] font-bold tracking-tight">История</h1>
+        </header>
 
       <MonthSwitcher
         year={year}
@@ -202,7 +209,7 @@ export function HistoryPage() {
 
       <div className="mt-2.5">
         <BankFilters
-          value={bankFilter}
+          value={activeBankFilter}
           onChange={setBankFilter}
           banks={bankOptions}
         />
@@ -237,7 +244,7 @@ export function HistoryPage() {
           <TransactionListSkeleton />
         ) : (
           <FadeIn
-            key={`${year}-${month}-${filter}-${bankFilter}-${activeRange?.from ?? ''}-${activeRange?.to ?? ''}`}
+            key={`${year}-${month}-${filter}-${activeBankFilter}-${activeRange?.from ?? ''}-${activeRange?.to ?? ''}`}
           >
             <TransactionList
               transactions={filteredTransactions}
@@ -249,6 +256,8 @@ export function HistoryPage() {
           </FadeIn>
         )}
       </div>
+
+      </PageShell>
 
       <HistoryRangeSheet
         open={rangeOpen}
@@ -271,6 +280,6 @@ export function HistoryPage() {
         onCategoryCreated={addCategory}
         focusField={editFocus}
       />
-    </div>
+    </>
   )
 }

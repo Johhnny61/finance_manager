@@ -95,75 +95,68 @@ const ACTION_CONTEXT_RE =
 
 const FEE_CONTEXT_RE = /(?:комисси|сбор|fee)/iu
 
-const INCOME_MARKERS = [
-  'зачислен',
-  'зачисление',
-  'пополнен',
-  'пополнение',
-  'поступлен',
-  'поступление',
-  'перевод поступил',
-  'перевод получен',
-  'вам перевели',
-  'вам поступило',
-  'получили',
-  'получен',
-  'получено',
-  'возврат',
-  'кэшбэк',
-  'кешбэк',
-  'cashback',
-  'начислен',
-  'приход',
-  'доход',
-  'deposit',
-  'incoming',
-  'received',
-  'refund',
-  'reversal',
+/**
+ * Строгие сигнатуры дохода. Проверяются после явного знака/эмодзи и после
+ * служебных «пополнений» (телефон, QR, оператор связи), которые являются
+ * расходом, даже если в тексте есть слово «пополнение».
+ */
+const INCOME_SIGNATURE_PATTERNS: readonly RegExp[] = [
+  /(?<![\p{L}\p{N}])(?:top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|incoming|received|credit(?!\s+card)|salary|cashback|refund|reversal|p2p\s*in|transfer\s+from)(?![\p{L}\p{N}])/iu,
+  /пополнени/iu,
+  /зачислени/iu,
+  /поступлени/iu,
+  /вам\s+перевели/iu,
+  /перевод[^.!?\n]{0,80}(?<![\p{L}\p{N}])от(?![\p{L}\p{N}])/iu,
+  /входящ/iu,
+  /возврат/iu,
+  /отмен[аы]\s+операции/iu,
+  /к[эе]шб[эе]к/iu,
+  /начислен/iu,
+  /зарплат/iu,
+  /внесени/iu,
+  /приход/iu,
+  /получен/iu,
 ]
 
-// «Перевод 1000 сом от Айбека» — доход, хотя слово «перевод» само по себе
-// обычно означает расход. Такие уточняющие обороты проверяем раньше общих слов.
-const INCOME_PHRASE_PATTERNS: readonly RegExp[] = [
-  /(?:зачислен|пополнен|поступлен|начислен|возврат|кэшбэк|кешбэк|cashback|refund|reversal)/iu,
-  /(?:перевод|перечисление)[^.!?\n]{0,80}(?<![\p{L}\p{N}])(?:от|поступил|получен|зачислен)(?![\p{L}\p{N}])/iu,
-  /(?:вам|на\s+ваш[уа]?\s+карт)/iu,
+/** Строгие сигнатуры расхода. */
+const EXPENSE_SIGNATURE_PATTERNS: readonly RegExp[] = [
+  /(?<![\p{L}\p{N}])(?:purchase|payment|withdrawal|cash[-\s]?out|debit|paid|spend|outgoing|transfer\s+to|pos|atm)(?![\p{L}\p{N}])/iu,
+  /оплат/iu,
+  /покупк/iu,
+  /списан/iu,
+  /сняти/iu,
+  /успешн[а-я]*\s+платеж/iu,
+  /перевод\s+на/iu,
+  /перевод[^.!?\n]{0,40}qr/iu,
+  /исходящ/iu,
+  /платеж/iu,
+  /выдач[аи]\s+наличн/iu,
+  /выплат/iu,
 ]
 
-const EXPENSE_MARKERS = [
-  'списан',
-  'списание',
-  'оплата',
-  'оплачено',
-  'оплатили',
-  'покупка',
-  'купили',
-  'перевод',
-  'перевели',
-  'снятие',
-  'сняли',
-  'платеж',
-  'платёж',
-  'дебет',
-  'расход',
-  'потрачено',
-  'payment',
-  'purchase',
-  'transfer',
-  'withdrawal',
-  'withdraw',
-  'debit',
+/**
+ * «Пополнение» в банковских push-ах часто означает оплату услуги:
+ * пополнение телефона, QR-платёж, оператор связи. Такие операции — расход.
+ */
+const SERVICE_TOP_UP_PATTERNS: readonly RegExp[] = [
+  /успешн[а-я]*\s+пополнени/iu,
+  /пополнени[^.!?\n]{0,60}оплат|оплат[а-я]*[^.!?\n]{0,60}пополнени/iu,
+  /пополнени[^.!?\n]{0,60}(?:баланс[а-я]*\s+)?(?:телефон|номер)|(?:телефон|номер)[^.!?\n]{0,60}пополнени/iu,
+  /пополнени[^.!?\n]{0,60}(?:megacom|beeline|мобильн|интернет|коммунал)/iu,
+  /(?:megacom|beeline|мобильн|интернет|коммунал)[^.!?\n]{0,60}пополнени/iu,
+  /пополнени[^.!?\n]{0,60}qr|qr[^.!?\n]{0,60}пополнени/iu,
+  /\+996/iu,
 ]
 
 const MERCHANT_LABEL_PATTERNS: readonly RegExp[] = [
-  /(?:мерчант|магазин|торговая\s+точка|торговой\s+точке|точка\s+обслуживания|место\s+покупки|место|получатель|получателя|отправитель|отправителя|контрагент|назначение(?:\s+платежа)?|описание(?:\s+операции)?|комментарий|кому|от\s+кого|фио)\s*[:\-—–]?\s*([^\n\r;]{2,120})/iu,
+  /(?:мерчант|магазин|торговая\s+точка|торговой\s+точке|точка\s+обслуживания|место\s+покупки|место|получатель|получателя|отправитель|отправителя|контрагент|назначение(?:\s+платежа)?|описание(?:\s+операции)?|комментарий|кому|от\s+кого|фио|merchant|shop|store|payee|recipient|sender|description|comment)\s*[:\-—–]?\s*([^\n\r;]{2,120})/iu,
   /(?:^|\n)\s*(?:от|from)\s*[:\-—–]\s*([^\n\r;]{2,120})/iu,
   /(?:перевод|перевели|переведено|отправлено|получено|зачисление|пополнение|возврат)\s+(?:от|для|пользователю|получателю|отправителю)\s+([^\n\r;]{2,120})/iu,
   /["«„“]([^"»“”\n\r]{2,80})["»“”]/u,
 ]
 
 const MERCHANT_ACTION_PATTERNS: readonly RegExp[] = [
+  /(?:purchase|payment|paid|spend|transfer|top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|withdrawal)\s*[:\-—–]?\s*(?:to|at|for|from)?\s*([^\n\r;]{2,120})/iu,
   /(?:оплата|оплачено|оплатили|покупка|купили|платеж|платёж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили)\s+(?:в|во|на|у|для|от|из|через|по|к|ко|пользователю|получателю|отправителю)?\s*([^\n\r;]{2,120})/iu,
   /(?:в|во|на|у)\s+([A-ZА-ЯЁ«"][^\n\r;]{1,80})/iu,
 ]
@@ -184,6 +177,47 @@ const BANK_MERCHANT_PATTERNS: Record<BankId, readonly RegExp[]> = {
 }
 
 const MERCHANT_TECH_WORDS = new Set([
+  'top',
+  'up',
+  'topup',
+  'cash',
+  'in',
+  'cashin',
+  'purchase',
+  'payment',
+  'paid',
+  'spend',
+  'transfer',
+  'deposit',
+  'withdrawal',
+  'debit',
+  'credit',
+  'incoming',
+  'received',
+  'refund',
+  'reversal',
+  'cashback',
+  'outgoing',
+  'pos',
+  'atm',
+  'card',
+  'cards',
+  'qr',
+  'mbank',
+  'bakai',
+  'optima',
+  'simbank',
+  'simba',
+  'успешное',
+  'успешный',
+  'успешная',
+  'успешно',
+  'успешные',
+  'to',
+  'from',
+  'at',
+  'for',
+  'by',
   'оплата',
   'оплачено',
   'оплатили',
@@ -274,7 +308,7 @@ const MERCHANT_TECH_WORDS = new Set([
 ])
 
 const MERCHANT_REJECT_RE =
-  /(?<![\p{L}\p{N}])(?:баланс|остаток|доступн[а-я]*|карт[аеы]|счет|счёт|операци[а-я]*|транзакци[а-я]*|уведомлен[а-я]*|sms|push|otp|комисси[а-я]*|сумма|kgs|kgz|сом(?:ов|а)?)(?![\p{L}\p{N}])/iu
+  /(?<![\p{L}\p{N}])(?:баланс[а-я]*|остат[а-я]*|доступн[а-я]*|карт[а-я]*|счет[а-я]*|счёт[а-я]*|операци[а-я]*|транзакци[а-я]*|уведомлен[а-я]*|sms|push|otp|комисси[а-я]*|сумма|kgs|kgz|сом(?:ов|а)?|qr|card|mbank|bakai|optima|simbank|simba|top[-\s]?up|topup|cash[-\s]?in|cashin|purchase|payment|transfer|успешн[а-я]*)(?![\p{L}\p{N}])/iu
 
 interface MoneyMatch {
   value: number
@@ -459,31 +493,83 @@ function pickTransactionAmount(text: string, balance: BalanceMatch | null): Mone
   return null
 }
 
-function detectTransactionType(text: string, sign: MoneyMatch['sign']): BankTransactionType {
+function nearestEmojiIndex(text: string, emoji: string, amountIndex: number): number | null {
+  let best: number | null = null
+  let index = text.indexOf(emoji)
+  while (index >= 0) {
+    if (
+      best === null ||
+      Math.abs(index - amountIndex) < Math.abs(best - amountIndex)
+    ) {
+      best = index
+    }
+    index = text.indexOf(emoji, index + emoji.length)
+  }
+  return best
+}
+
+/** 🤑 рядом с суммой — доход, 💸 — расход. */
+function detectEmojiType(text: string, amountIndex: number): BankTransactionType | null {
+  const incomeIndex = nearestEmojiIndex(text, '🤑', amountIndex)
+  const expenseIndex = nearestEmojiIndex(text, '💸', amountIndex)
+
+  if (incomeIndex === null && expenseIndex === null) {
+    return null
+  }
+  if (incomeIndex === null) {
+    return 'expense'
+  }
+  if (expenseIndex === null) {
+    return 'income'
+  }
+
+  return Math.abs(incomeIndex - amountIndex) <= Math.abs(expenseIndex - amountIndex)
+    ? 'income'
+    : 'expense'
+}
+
+function isServiceTopUp(normalized: string): boolean {
+  if (!normalized.includes('пополнени')) {
+    return false
+  }
+  return SERVICE_TOP_UP_PATTERNS.some((pattern) => pattern.test(normalized))
+}
+
+/**
+ * Приоритет классификации:
+ * 1. явный знак суммы или эмодзи;
+ * 2. служебное «пополнение» (телефон, QR, оператор) — расход;
+ * 3. строгие сигнатуры дохода;
+ * 4. строгие сигнатуры расхода;
+ * 5. fallback — расход.
+ */
+function detectTransactionType(text: string, amount: MoneyMatch): BankTransactionType {
+  if (amount.sign === '+') {
+    return 'income'
+  }
+  if (amount.sign === '-') {
+    return 'expense'
+  }
+
   const normalized = text.toLowerCase().replace(/ё/g, 'е')
-  const hasIncomePhrase = INCOME_PHRASE_PATTERNS.some((pattern) => pattern.test(normalized))
-  if (hasIncomePhrase) {
+
+  const emojiType = detectEmojiType(text, amount.index)
+  if (emojiType) {
+    return emojiType
+  }
+
+  if (isServiceTopUp(normalized)) {
+    return 'expense'
+  }
+
+  if (INCOME_SIGNATURE_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return 'income'
   }
 
-  const hasIncome = INCOME_MARKERS.some((marker) => normalized.includes(marker))
-  const hasExpense = EXPENSE_MARKERS.some((marker) => normalized.includes(marker))
+  if (EXPENSE_SIGNATURE_PATTERNS.some((pattern) => pattern.test(normalized))) {
+    return 'expense'
+  }
 
-  if (hasIncome && !hasExpense) {
-    return 'income'
-  }
-  if (hasExpense && !hasIncome) {
-    return 'expense'
-  }
-  if (sign === '+') {
-    return 'income'
-  }
-  if (sign === '-') {
-    return 'expense'
-  }
-  if (hasIncome) {
-    return 'income'
-  }
   return 'expense'
 }
 
@@ -505,6 +591,7 @@ function cleanMerchantCandidate(
   options: { stripAction?: boolean } = {},
 ): string | null {
   let text = raw
+    .replace(/\p{Extended_Pictographic}/gu, ' ')
     .replace(/\r\n?/g, '\n')
     .replace(/\n+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -513,11 +600,11 @@ function cleanMerchantCandidate(
   // Всё, что идёт после баланса/остатка, уже не относится к мерчанту.
   // Границы слов — Unicode-классы: ASCII `\b` не работает перед кириллицей.
   text = text.replace(
-    /(?<![\p{L}\p{N}])(?:баланс|остаток|доступно|доступный\s+остаток)(?![\p{L}\p{N}])[\s\S]*$/iu,
+    /(?<![\p{L}\p{N}])(?:баланс[а-я]*|остат[а-я]*|доступн[а-я]*|balance|available)(?![\p{L}\p{N}])[\s\S]*$/iu,
     '',
   )
   text = text.replace(
-    /(?<![\p{L}\p{N}])(?:назначение|описание|комментарий|мерчант|получатель|отправитель|кому|от\s+кого)(?![\p{L}\p{N}])\s*[:\-—–][\s\S]*$/iu,
+    /(?<![\p{L}\p{N}])(?:назначение|описание|комментарий|мерчант|получатель|отправитель|кому|от\s+кого|merchant|description|comment|recipient|sender)(?![\p{L}\p{N}])\s*[:\-—–][\s\S]*$/iu,
     '',
   )
 
@@ -528,12 +615,13 @@ function cleanMerchantCandidate(
     ' ',
   )
   text = text.replace(
-    /(?<![\p{L}\p{N}])(?:карта|карты|карте|счет|счёт|счета|счёта)(?![\p{L}\p{N}])\s*[*•xX№\d -]{0,24}/giu,
+    /(?<![\p{L}\p{N}])(?:card|карта|карты|карте|счет|счёт|счета|счёта)(?![\p{L}\p{N}])\s*[*•xX№:\d -]{0,24}/giu,
     ' ',
   )
+  text = text.replace(/(?:\*|•{2,}|x{2,}|X{2,}|№)\s*\d{3,4}(?!\d)/gu, ' ')
   text = text.replace(/\b\d{4,}\b/g, ' ')
   text = text.replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, ' ')
-  text = text.replace(/\+?\d[\d\s()\-]{7,}\d/g, ' ')
+  text = text.replace(/\+?\d[\d\s()-]{7,}\d/g, ' ')
   text = text.replace(
     /(?:mbank|bakai(?:\s*bank)?|optima(?:\s*bank)?|sim\s*bank|simba|м\s*-?\s*банк|бакай(?:\s*банк)?|оптима(?:\s*банк)?|сим\s*банк|симба)/giu,
     ' ',
@@ -543,10 +631,14 @@ function cleanMerchantCandidate(
     let next = value
     for (let pass = 0; pass < 3; pass += 1) {
       const before = next
-      next = next.replace(/^[\s:;,.!?—–\-–—«»"']+/u, '')
-      next = next.replace(/^(?:в|во|на|у|для|от|из|через|по|к|ко)\s+/iu, '')
+      next = next.replace(/^[\s:;,.!?—–\-–—«»"'/]+/u, '')
+      next = next.replace(/^(?:в|во|на|у|для|от|из|через|по|к|ко|to|from|at|for|by)\s+/iu, '')
       next = next.replace(
-        /^(?:магазин(?:е|а|у)?|мерчант|торговая\s+точка|торговой\s+точке|место\s+покупки|получател[ья]|получателю|отправител[ья]|отправителю|пользовател[ья]|пользователю|контрагент|фио)\s*[:—–\-]?\s*/iu,
+        /^(?:магазин(?:е|а|у)?|мерчант|торговая\s+точка|торговой\s+точке|место\s+покупки|получател[ья]|получателю|отправител[ья]|отправителю|пользовател[ья]|пользователю|контрагент|фио|merchant|shop|store|payee|recipient|sender)\s*[:—–-]?\s*/iu,
+        '',
+      )
+      next = next.replace(
+        /^(?:успешн[а-я]*\s+)?(?:операция|операции|плат[её]ж|платежи|пополнение|пополнения|зачисление|оплата|оплачено|покупка|списание|перевод|снятие|поступление|purchase|payment|transfer|top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|withdrawal|paid)(?![\p{L}\p{N}])[\s:.,\-–—]*/iu,
         '',
       )
       if (next === before) {
@@ -560,11 +652,11 @@ function cleanMerchantCandidate(
 
   if (options.stripAction !== false) {
     text = text.replace(
-      /^(?:оплата|оплачено|оплатили|покупка|купили|платеж|платёж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили)(?![\p{L}\p{N}])[\s:.,-]*/iu,
+      /^(?:успешн[а-я]*\s+)?(?:оплата|оплачено|оплатили|покупка|купили|плат[её]ж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили|purchase|payment|transfer|top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|withdrawal|paid)(?![\p{L}\p{N}])[\s:.,\-–—]*/iu,
       '',
     )
     text = text.replace(
-      /\s+(?:оплата|оплачено|покупка|списание|перевод|платеж|платёж|зачисление|пополнение)\s*$/iu,
+      /\s+(?:оплат[а-я]*|покупк[а-я]*|списан[а-я]*|перевод[а-я]*|плат[её]ж[а-я]*|зачислен[а-я]*|пополнен[а-я]*|purchase|payment|transfer|top[-\s]?up|topup|cash[-\s]?in|cashin)\s*$/iu,
       '',
     )
     text = stripLeadingNoise(text)
@@ -673,7 +765,7 @@ export function parseBankNotification(
 
   return {
     bank: detectedBank,
-    type: detectTransactionType(text, amount.sign),
+    type: detectTransactionType(text, amount),
     amount: Math.abs(amount.value),
     merchantName: extractMerchantName(text, amount, balance, detectedBank),
     balance: balance?.value ?? null,

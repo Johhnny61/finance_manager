@@ -35,6 +35,8 @@ export async function sendPushNotification(
   payload: PushNotificationPayload,
 ): Promise<void> {
   try {
+    let notificationId: string | null = null
+
     try {
       if (payload.transactionId) {
         const { error: deleteError } = await admin
@@ -51,17 +53,26 @@ export async function sendPushNotification(
         }
       }
 
-      const { error: insertError } = await admin.from('notifications').insert({
-        user_id: userId,
-        title: payload.title,
-        body: payload.body,
-        url: payload.url,
-        transaction_id: payload.transactionId ?? null,
-        kind: payload.kind ?? null,
-      })
+      const { data: inserted, error: insertError } = await admin
+        .from('notifications')
+        .insert({
+          user_id: userId,
+          title: payload.title,
+          body: payload.body,
+          url: payload.url,
+          transaction_id: payload.transactionId ?? null,
+          kind: payload.kind ?? null,
+        })
+        .select('id')
+        .single()
 
       if (insertError) {
         console.error('sendPushNotification: не удалось сохранить уведомление', insertError.message)
+      } else if (
+        inserted &&
+        typeof (inserted as { id?: unknown }).id === 'string'
+      ) {
+        notificationId = (inserted as { id: string }).id
       }
     } catch (error) {
       console.error('sendPushNotification: ошибка сохранения уведомления', error)
@@ -100,6 +111,7 @@ export async function sendPushNotification(
           url: payload.url,
           transactionId: payload.transactionId ?? null,
           kind: payload.kind ?? null,
+          notificationId,
         },
       })
 

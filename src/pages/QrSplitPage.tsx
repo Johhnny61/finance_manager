@@ -7,6 +7,8 @@
 import { useState } from 'react'
 import { MyQrTab } from '@/modules/qr'
 import { SplitReceiptTab } from '@/modules/split'
+import { scrollAppToTop } from '@/shared/lib/appScroll'
+import { PageShell } from '@/shared/ui/PageShell'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 
 export interface QrDraft {
@@ -29,11 +31,11 @@ export function QrSplitPage() {
   const showQrForAmount = (amount: number, comment?: string) => {
     setDraft({ amount, comment, key: Date.now() })
     setTab('qr')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    scrollAppToTop()
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg overflow-x-hidden bg-black px-5 pb-36 pt-[max(1rem,env(safe-area-inset-top))]">
+    <PageShell>
       <header className="mb-5">
         <h1 className="text-[28px] font-bold tracking-tight">QR и Сплит</h1>
       </header>
@@ -47,6 +49,6 @@ export function QrSplitPage() {
           <SplitReceiptTab onShowQr={showQrForAmount} />
         )}
       </div>
-    </div>
+    </PageShell>
   )
 }

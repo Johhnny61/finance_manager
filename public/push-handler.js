@@ -41,8 +41,22 @@ self.addEventListener('push', (event) => {
   if (typeof payload.tag === 'string' && payload.tag.trim()) {
     options.tag = payload.tag
     options.renotify = true
-  } else if (typeof payload.kind === 'string' && payload.kind.trim()) {
-    options.tag = `finance-${payload.kind}`
+  } else if (
+    typeof data.transactionId === 'string' &&
+    data.transactionId.trim()
+  ) {
+    // Повторный push по той же операции заменяет старое системное уведомление.
+    options.tag = `finance-transaction-${data.transactionId.trim()}`
+  } else {
+    const kind =
+      typeof payload.kind === 'string' && payload.kind.trim()
+        ? payload.kind.trim()
+        : typeof data.kind === 'string' && data.kind.trim()
+          ? data.kind.trim()
+          : ''
+    if (kind) {
+      options.tag = `finance-${kind}`
+    }
   }
 
   event.waitUntil(
@@ -65,6 +79,65 @@ self.addEventListener('push', (event) => {
         .catch(() => undefined),
     ]),
   )
+})
+
+self.addEventListener('message', (event) => {
+  const message = event.data && typeof event.data === 'object' ? event.data : null
+  if (!message) {
+    return
+  }
+
+  if (message.type === 'CLEAR_NOTIFICATIONS') {
+    event.waitUntil(
+      self.registration
+        .getNotifications()
+        .then((notifications) => {
+          notifications.forEach((notification) => notification.close())
+        })
+        .catch(() => undefined),
+    )
+    return
+  }
+
+  if (message.type === 'CLOSE_NOTIFICATIONS') {
+    const notificationIds = new Set(
+      Array.isArray(message.notificationIds)
+        ? message.notificationIds.filter((id) => typeof id === 'string' && id)
+        : [],
+    )
+    const transactionIds = new Set(
+      Array.isArray(message.transactionIds)
+        ? message.transactionIds.filter((id) => typeof id === 'string' && id)
+        : [],
+    )
+    if (notificationIds.size === 0 && transactionIds.size === 0) {
+      return
+    }
+
+    event.waitUntil(
+      self.registration
+        .getNotifications()
+        .then((notifications) => {
+          notifications.forEach((notification) => {
+            const data =
+              notification.data && typeof notification.data === 'object'
+                ? notification.data
+                : {}
+            const notificationId =
+              typeof data.notificationId === 'string' ? data.notificationId : ''
+            const transactionId =
+              typeof data.transactionId === 'string' ? data.transactionId : ''
+            if (
+              (notificationId && notificationIds.has(notificationId)) ||
+              (transactionId && transactionIds.has(transactionId))
+            ) {
+              notification.close()
+            }
+          })
+        })
+        .catch(() => undefined),
+    )
+  }
 })
 
 self.addEventListener('notificationclick', (event) => {
