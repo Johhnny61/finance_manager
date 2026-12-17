@@ -274,21 +274,3 @@ input[type='datetime-local']::-webkit-date-and-time-value {
   line-height: var(--odo-h);
   white-space: pre;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .odo-number,
-  .odo-track,
-  .odo-sign-glyph,
-  .odo-token {
-    transition: none !important;
-  }
-
-  .odo-token,
-  .odo-token--entering {
-    animation: none !important;
-  }
-
-  .odo-token--exiting {
-    display: none !important;
-  }
-}

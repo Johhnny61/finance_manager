@@ -183,23 +183,11 @@ function tokenSignature(tokens: readonly Token[]): string {
     .join('|')
 }
 
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-}
-
 function mergeTrackedTokens(prev: readonly TrackedToken[], next: readonly Token[]): TrackedToken[] {
-  const reduceMotion = prefersReducedMotion()
   const nextKeys = new Set(next.map((token) => token.key))
   const prevByKey = new Map(prev.map((token) => [token.key, token]))
 
   const merged: TrackedToken[] = next.map((token) => {
-    if (reduceMotion) {
-      return { ...token, phase: 'stable' }
-    }
     const old = prevByKey.get(token.key)
     const phase: TokenPhase = !old
       ? 'entering'
@@ -209,16 +197,14 @@ function mergeTrackedTokens(prev: readonly TrackedToken[], next: readonly Token[
     return { ...token, phase }
   })
 
-  if (!reduceMotion) {
-    // Удалённые разряды оставляем в DOM до конца анимации сворачивания ширины.
-    for (const old of prev) {
-      if (nextKeys.has(old.key)) {
-        continue
-      }
-      merged.push(
-        old.phase === 'exiting' ? old : { ...old, phase: 'exiting' },
-      )
+  // Удалённые разряды оставляем в DOM до конца анимации сворачивания ширины.
+  for (const old of prev) {
+    if (nextKeys.has(old.key)) {
+      continue
     }
+    merged.push(
+      old.phase === 'exiting' ? old : { ...old, phase: 'exiting' },
+    )
   }
 
   return merged.toSorted((a, b) => a.order - b.order)
@@ -269,12 +255,10 @@ export function RollingNumber({
     setTracked((prev) => mergeTrackedTokens(prev, tokens))
   }
 
-  const [ready, setReady] = useState(
-    () => !animateOnMount || prefersReducedMotion(),
-  )
+  const [ready, setReady] = useState(() => !animateOnMount)
 
   useEffect(() => {
-    if (!animateOnMount || prefersReducedMotion()) {
+    if (!animateOnMount) {
       return
     }
     let innerFrame = 0
