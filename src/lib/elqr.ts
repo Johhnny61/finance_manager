@@ -3,6 +3,7 @@
  * - DEFAULT_ELQR_URL — эталонный QR-шаблон mbank (ELQR)
  * - parseTlv / parseElqrPayload — разбор EMVCo TLV, где Length считается в символах decoded-значения
  * - buildElqrPayload / buildElqrLink — сборка payload с суммой, примечанием, телефоном и SHA-256 suffix
+ * - buildSavingsTopupPayload / parseSavingsQrLink — сборка и разбор диплинков пополнения копилки
  */
 
 export const DEFAULT_ELQR_URL =
@@ -50,6 +51,14 @@ function tryDecodeUri(raw: string): string | null {
   } catch {
     return null
   }
+}
+
+/** Перевод суммы из сомов в тыйыны (целое число). */
+function toTyiyn(amount: number | undefined): number {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
+    return 0
+  }
+  return Math.round(amount * 100)
 }
 
 /**
@@ -205,8 +214,8 @@ function applyAmount(nodes: ElqrTlvNode[], amount: number | undefined): void {
     return
   }
 
-  const tyiyn = Math.round(Math.max(0, amount) * 100)
-  if (amount > 0 && tyiyn > 0) {
+  const tyiyn = toTyiyn(amount)
+  if (tyiyn > 0) {
     setNodeValue(nodes, '54', String(tyiyn))
     setNodeValue(nodes, '01', '12')
     return
@@ -378,6 +387,33 @@ export interface ParsedSavingsQrLink {
   payload: string
 }
 
+interface SavingsBankTlvConfig {
+  domain: string
+  merchantSubtags: (accountNumber: string) => string[]
+  extraTags?: string[]
+}
+
+const SAVINGS_BANK_CONFIG: Record<SavingsQrBankId, SavingsBankTlvConfig> = {
+  bakai: {
+    domain: 'qr.bakai.kg',
+    merchantSubtags: (accountNumber) => [
+      tlvField('01', '3'),
+      tlvField('10', accountNumber),
+      tlvField('13', '12'),
+    ],
+    extraTags: [tlvField('33', '0008BAKAIAPP'), tlvField('52', '6538')],
+  },
+  mbank: {
+    domain: 'c2c.mbank.kg',
+    merchantSubtags: (accountNumber) => [
+      tlvField('01', '02'),
+      tlvField('10', accountNumber),
+      tlvField('12', '11'),
+      tlvField('13', '11'),
+    ],
+  },
+}
+
 /** TLV-поле с длиной в символах decoded-значения (как в EMVCo ELQR). */
 function tlvField(tag: string, value: string, length: number = value.length): string {
   if (length > 99) {
@@ -429,6 +465,7 @@ function topupDeeplinkPrefix(topupBank: string): string {
  * Сборка ссылки-диплинка для пополнения копилки с другого банка.
  * TLV-пейлоад строится по счёту копилки (storageBank), а URL-префикс — по банку-источнику
  * (topupBank), потому что открывается приложение именно банка-источника.
+ * Сумма во всех банках кодируется в тыйынах (тег 54, идёт перед тегом 59).
  * Переводы по QR между своими счетами внутри одного банка не работают,
  * поэтому storageBank и topupBank обязаны различаться.
  */
@@ -437,73 +474,45 @@ export async function buildSavingsTopupPayload(
 ): Promise<string> {
   const { storageBank, topupBank } = input
   if (storageBank === topupBank) {
-    throw new Error('Нельзя пополнять копилку из того же банка: переводы между своими счетами внутри одного банка не работают')
+    throw new Error(
+      'Нельзя пополнять копилку из того же банка: переводы между своими счетами внутри одного банка не работают',
+    )
   }
+
+  if (!Object.prototype.hasOwnProperty.call(SAVINGS_BANK_CONFIG, storageBank)) {
+    throw new Error('QR-пополнение копилки доступно для Bakai и MBANK')
+  }
+  const config = SAVINGS_BANK_CONFIG[storageBank as SavingsQrBankId]
 
   const accountNumber = normalizeSavingsAccountNumber(input.accountNumber)
   const recipientName = input.recipientName.trim()
   if (!recipientName) {
     throw new Error('Укажите имя получателя')
   }
-  const amount =
-    typeof input.amount === 'number' && Number.isFinite(input.amount) && input.amount > 0
-      ? input.amount
-      : 0
+
+  const tyiyn = toTyiyn(input.amount)
   const encodedName = encodeURIComponent(recipientName)
   const prefix = topupDeeplinkPrefix(topupBank)
 
-  if (storageBank === 'bakai') {
-    const amountSoms = Math.round(amount)
-    const fields: string[] = [
-      tlvField('00', '01'),
-      tlvField('01', amountSoms > 0 ? '12' : '11'),
-      tlvField(
-        '32',
-        [
-          tlvField('00', 'qr.bakai.kg'),
-          tlvField('01', '3'),
-          tlvField('10', accountNumber),
-          tlvField('13', '12'),
-        ].join(''),
-      ),
-      tlvField('33', '0008BAKAIAPP'),
-      tlvField('52', '6538'),
-      tlvField('53', '417'),
-      tlvField('59', encodedName, recipientName.length),
-    ]
-    if (amountSoms > 0) {
-      fields.push(tlvField('54', String(amountSoms)))
-    }
-    const payload = await appendSavingsChecksum(fields.join(''))
-    return `${prefix}${payload}`
+  const fields: string[] = [
+    tlvField('00', '01'),
+    tlvField('01', tyiyn > 0 ? '12' : '11'),
+    tlvField(
+      '32',
+      [tlvField('00', config.domain), ...config.merchantSubtags(accountNumber)].join(''),
+    ),
+    ...(config.extraTags ?? []),
+    tlvField('53', '417'),
+  ]
+
+  if (tyiyn > 0) {
+    fields.push(tlvField('54', String(tyiyn)))
   }
 
-  if (storageBank === 'mbank') {
-    const tyiyn = Math.round(amount * 100)
-    const fields: string[] = [
-      tlvField('00', '01'),
-      tlvField('01', tyiyn > 0 ? '12' : '11'),
-      tlvField(
-        '32',
-        [
-          tlvField('00', 'c2c.mbank.kg'),
-          tlvField('01', '02'),
-          tlvField('10', accountNumber),
-          tlvField('12', '11'),
-          tlvField('13', '11'),
-        ].join(''),
-      ),
-      tlvField('53', '417'),
-    ]
-    if (tyiyn > 0) {
-      fields.push(tlvField('54', String(tyiyn)))
-    }
-    fields.push(tlvField('59', encodedName, recipientName.length))
-    const payload = await appendSavingsChecksum(fields.join(''))
-    return `${prefix}${payload}`
-  }
+  fields.push(tlvField('59', encodedName, recipientName.length))
 
-  throw new Error('QR-пополнение копилки доступно для Bakai и MBANK')
+  const payload = await appendSavingsChecksum(fields.join(''))
+  return `${prefix}${payload}`
 }
 
 /** Достаёт банк, 16-значный счёт и имя получателя из ссылки bakai.app / app.mbank.kg / pay.payqr.kg. */
