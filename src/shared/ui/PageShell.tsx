@@ -27,7 +27,7 @@ export function PageShell({
     <main className={cn('w-full bg-black', className)}>
       <div
         className={cn(
-          'min-h-[100svh] w-full pt-[max(env(safe-area-inset-top),16px)]',
+          'min-h-app w-full pt-[max(env(safe-area-inset-top),16px)]',
           paddingXClassName,
           withBottomNav
             ? 'pb-[calc(112px_+_env(safe-area-inset-bottom))]'

@@ -171,7 +171,7 @@ export function HistoryPage() {
   return (
     <>
       <PageShell>
-        <header className="mb-4">
+        <header className="mb-4 pr-24">
           <h1 className="text-[28px] font-bold tracking-tight">История</h1>
         </header>
 

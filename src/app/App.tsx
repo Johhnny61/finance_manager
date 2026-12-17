@@ -35,7 +35,7 @@ import { useVisualViewport } from '@/shared/lib/useVisualViewport'
 import type { DbProfile } from '@/shared/model/database'
 import { BottomNavbar } from '@/shared/ui/BottomNavbar'
 import { LoadingScreen } from '@/shared/ui/LoadingScreen'
-import { TopNotificationBar } from '@/shared/ui/TopNotificationBar'
+import { TopBarActions } from '@/shared/ui/TopBarActions'
 
 /** Корневой компонент: сессия, данные + экран блокировки поверх всех страниц. */
 export function App() {
@@ -255,11 +255,11 @@ function TabLayout() {
   }, [pathname])
 
   return (
-    <div className="relative min-h-[100svh] w-full bg-black">
-      <div key={pathname} className="tab-page-transition min-h-[100svh] w-full">
+    <div className="relative min-h-app w-full bg-black">
+      <div key={pathname} className="tab-page-transition min-h-app w-full">
         <Outlet />
       </div>
-      <TopNotificationBar />
+      <TopBarActions />
       <BottomNavbar />
     </div>
   )

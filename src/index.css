@@ -8,6 +8,22 @@
   --color-card: #18181b;
 }
 
+:root {
+  /* iOS standalone PWA: 100svh/100dvh can be short by safe-area-inset-top.
+     index.html switches this to 100vh when launched from the Home Screen. */
+  --app-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-height: 100dvh;
+  }
+}
+
+.min-h-app {
+  min-height: var(--app-height);
+}
+
 html,
 body {
   margin: 0;
@@ -33,7 +49,7 @@ body {
 
 #root {
   width: 100%;
-  min-height: 100svh;
+  min-height: var(--app-height);
   background-color: inherit;
   overflow-x: clip;
 }

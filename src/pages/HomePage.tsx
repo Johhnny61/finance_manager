@@ -10,7 +10,6 @@ import {
   CalendarDays,
   ChevronRight,
   Coins,
-  HandCoins,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -503,7 +502,7 @@ export function HomePage() {
   return (
     <>
       <PageShell>
-        <header className="mb-5 flex items-end justify-between gap-3 pr-12">
+        <header className="mb-5 flex items-end justify-between gap-3 pr-24">
         <div className="min-w-0">
           <h1 className="truncate whitespace-nowrap text-[26px] font-bold tracking-tight min-[380px]:text-[32px]">
             Мои финансы
@@ -571,24 +570,6 @@ export function HomePage() {
           onSelect={handleBankSelect}
         />
       ) : null}
-
-      <Link
-        to="/debts"
-        className="mt-3 flex items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-3.5 transition-transform duration-150 active:scale-[0.98]"
-      >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300">
-          <HandCoins size={19} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-semibold text-zinc-100">
-            Долги и расчёты
-          </span>
-          <span className="mt-0.5 block text-[11px] text-zinc-500">
-            Кто кому должен и возвраты
-          </span>
-        </span>
-        <ChevronRight size={16} className="shrink-0 text-zinc-600" />
-      </Link>
 
       <section className="mt-5">
         <SegmentedControl

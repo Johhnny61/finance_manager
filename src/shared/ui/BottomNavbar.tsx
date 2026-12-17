@@ -5,7 +5,7 @@
  * - NavItem — описание вкладки: путь, подпись и иконка
  */
 
-import { History, Home, PiggyBank, QrCode, User } from 'lucide-react'
+import { HandCoins, History, Home, PiggyBank, QrCode } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { type PointerEvent as ReactPointerEvent, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -23,7 +23,7 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { to: '/history', label: 'История', icon: History },
   { to: '/', label: 'Главная', icon: Home },
   { to: '/qr', label: 'QR и Сплит', icon: QrCode },
-  { to: '/profile', label: 'Профиль', icon: User },
+  { to: '/debts', label: 'Долги', icon: HandCoins },
 ]
 
 /** Для корня — точное совпадение, для остальных — совпадение или префикс. */
@@ -147,7 +147,7 @@ export function BottomNavbar() {
     <nav
       aria-label="Основная навигация"
       data-keyboard-hide=""
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(calc(env(safe-area-inset-bottom)_-_18px),4px)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(env(safe-area-inset-bottom),12px)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
     >
       <div
         ref={containerRef}

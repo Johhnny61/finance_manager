@@ -17,6 +17,18 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Мои финансы</title>
+    <script>
+      ;(function () {
+        var standalone =
+          window.navigator.standalone === true ||
+          (typeof window.matchMedia === 'function' &&
+            (window.matchMedia('(display-mode: standalone)').matches ||
+              window.matchMedia('(display-mode: fullscreen)').matches))
+        if (standalone) {
+          document.documentElement.style.setProperty('--app-height', '100vh')
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

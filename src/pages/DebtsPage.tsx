@@ -5,7 +5,6 @@
  */
 
 import {
-  ArrowLeft,
   CheckCircle2,
   HandCoins,
   Plus,
@@ -13,7 +12,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { RollingNumber } from '@/components/ui/RollingNumber'
 import {
   DebtFormSheet,
@@ -304,20 +303,11 @@ export function DebtsPage() {
   return (
     <>
       <PageShell>
-        <header className="mb-5 flex items-start gap-3 pr-12">
-          <Link
-            to="/"
-            aria-label="На главную"
-            className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-zinc-300 transition-transform duration-150 active:scale-[0.97]"
-          >
-            <ArrowLeft size={18} />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="text-[26px] font-bold tracking-tight">Долги и расчёты</h1>
-            <p className="mt-0.5 text-[13px] text-zinc-500">
-              Кто кому должен и что уже вернули
-            </p>
-          </div>
+        <header className="mb-5 pr-24">
+          <h1 className="text-[28px] font-bold tracking-tight">Долги и расчёты</h1>
+          <p className="mt-1 text-[13px] text-zinc-500">
+            Кто кому должен и что уже вернули
+          </p>
         </header>
 
         {error ? (

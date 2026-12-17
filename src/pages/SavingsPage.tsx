@@ -229,7 +229,7 @@ export function SavingsPage() {
   return (
     <>
       <PageShell>
-        <header className="mb-5 pr-12">
+        <header className="mb-5 pr-24">
           <h1 className="text-[28px] font-bold tracking-tight">Копилка</h1>
           <p className="mt-1 text-[13px] text-zinc-500">
             Цели, прогресс и пополнение по QR из другого банка

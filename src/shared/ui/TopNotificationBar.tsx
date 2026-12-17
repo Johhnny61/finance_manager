@@ -1,6 +1,6 @@
 /**
  * Карта файла:
- * - TopNotificationBar — фиксированный колокольчик с бейджем непрочитанных
+ * - TopNotificationBar — колокольчик с бейджем непрочитанных (кнопка в TopBarActions)
  * - По нажатию открывает верхнюю выпадающую панель уведомлений и Web Push
  */
 
@@ -200,7 +200,7 @@ export function TopNotificationBar() {
           triggerHaptic('light')
           setOpen((current) => !current)
         }}
-        className="fixed right-[max(1rem,env(safe-area-inset-right))] top-[calc(0.75rem_+_env(safe-area-inset-top))] z-30 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-zinc-300 shadow-lg backdrop-blur-xl transition-transform duration-150 active:scale-95"
+        className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-zinc-900/60 text-zinc-300 shadow-lg backdrop-blur-xl transition-transform duration-150 active:scale-95"
       >
         <Bell size={18} />
         {unreadCount > 0 ? (

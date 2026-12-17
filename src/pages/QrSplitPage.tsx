@@ -36,7 +36,7 @@ export function QrSplitPage() {
 
   return (
     <PageShell>
-      <header className="mb-5">
+      <header className="mb-5 pr-24">
         <h1 className="text-[28px] font-bold tracking-tight">QR и Сплит</h1>
       </header>
 
