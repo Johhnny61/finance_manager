@@ -110,6 +110,19 @@ export function SavingsTopupSheet({
   const active = goal ?? shownGoal
   const amount = useMemo(() => parseAmountText(amountText), [amountText])
 
+  const registerTopupIntent = () => {
+    if (!active) {
+      return
+    }
+    try {
+      void savingsService
+        .createTopupIntent(active.id, sourceBank, amount > 0 ? amount : null)
+        .catch(() => undefined)
+    } catch {
+      // Намерение вспомогательное: ошибка не должна мешать открытию банка или сохранению QR.
+    }
+  }
+
   const sourceOptions = useMemo(
     () =>
       BANK_DISPLAY_ORDER.filter(
@@ -183,6 +196,7 @@ export function SavingsTopupSheet({
     setQrBusy(true)
     setQrNotice('')
     setError('')
+    registerTopupIntent()
     try {
       const file = await buildSavingsQrFile({
         link,
@@ -308,6 +322,7 @@ export function SavingsTopupSheet({
             <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
               <a
                 href={link}
+                onClick={registerTopupIntent}
                 className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-zinc-800 px-3 text-[13px] font-semibold text-zinc-100 transition-transform duration-150 active:scale-[0.97]"
               >
                 <ExternalLink size={15} />

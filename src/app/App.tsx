@@ -62,12 +62,22 @@ export function App() {
         notifyFinanceChanges()
       }
     }
+    const handleFocus = () => {
+      notifyFinanceChanges()
+    }
+    const handlePageShow = () => {
+      notifyFinanceChanges()
+    }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('focus', handleFocus)
+    window.addEventListener('pageshow', handlePageShow)
 
     return () => {
       unsubscribe()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('focus', handleFocus)
+      window.removeEventListener('pageshow', handlePageShow)
     }
   }, [userId])
 

@@ -2,10 +2,10 @@ import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { inMonth, toDateKey } from '@/shared/lib/formatters'
 import {
-  countsInAvailableBalance,
+  computeLatestBankBalance,
+  computeTotalBalance,
   countsInExpense,
   countsInIncome,
-  isBankBalanceSnapshotCandidate,
 } from '@/shared/lib/transactionRules'
 import type { DbBankId, DbCategory, DbTransaction, MoneyKind } from '@/shared/model/database'
 import type { CategoryShare, MonthlySummary, PeriodSummary } from '../model/types'
@@ -110,10 +110,9 @@ function toPeriodSummary(
 export const analyticsService = {
   async getMonthlySummary(year: number, month: number): Promise<MonthlySummary> {
     const adapter = getFinanceAdapter()
-    const [transactions, categories, profile] = await Promise.all([
+    const [transactions, categories] = await Promise.all([
       adapter.listTransactions(),
       adapter.listCategories(),
-      adapter.getProfile().catch(() => null),
     ])
 
     const selectedMonthIndex = year * 12 + (month - 1)
@@ -125,44 +124,19 @@ export const analyticsService = {
       .filter((row) => countsInExpense(row))
       .reduce((sum, row) => sum + row.amount, 0)
 
-    // Накопительный баланс на конец выбранного месяца: начальный баланс
-    // учитывается только начиная с месяца регистрации/первой операции.
-    const transactionMonths = transactions
-      .map((row) => toMonthIndex(row.occurred_at))
-      .filter((index): index is number => index !== null)
-    const firstTransactionMonth =
-      transactionMonths.length > 0 ? Math.min(...transactionMonths) : null
-    const registrationMonth = toMonthIndex(profile?.created_at)
-    const startMonth =
-      registrationMonth !== null && firstTransactionMonth !== null
-        ? Math.min(registrationMonth, firstTransactionMonth)
-        : (registrationMonth ?? firstTransactionMonth)
-    const includeInitialBalance = startMonth === null || selectedMonthIndex >= startMonth
-    const initialBalance = includeInitialBalance ? (profile?.initial_balance ?? 0) : 0
-
-    let incomeToMonthEnd = 0
-    let expenseToMonthEnd = 0
-    for (const row of transactions) {
+    // Баланс на конец выбранного месяца по единому правилу снимков balance.
+    const rowsToMonthEnd = transactions.filter((row) => {
       const rowMonth = toMonthIndex(row.occurred_at)
-      if (rowMonth === null || rowMonth > selectedMonthIndex) {
-        continue
-      }
-      if (!countsInAvailableBalance(row)) {
-        continue
-      }
-      if (row.kind === 'income') {
-        incomeToMonthEnd += row.amount
-      } else {
-        expenseToMonthEnd += row.amount
-      }
-    }
+      return rowMonth !== null && rowMonth <= selectedMonthIndex
+    })
+    const balance = computeTotalBalance(rowsToMonthEnd) ?? 0
 
     return {
       year,
       month,
       income,
       expense,
-      balance: initialBalance + incomeToMonthEnd - expenseToMonthEnd,
+      balance,
       byCategory: buildCategoryShares(monthRows, categories, 'expense', expense),
       byIncomeCategory: buildCategoryShares(monthRows, categories, 'income', income),
     }
@@ -178,10 +152,9 @@ export const analyticsService = {
     bank?: DbBankId | 'all'
   }): Promise<PeriodSummary> {
     const adapter = getFinanceAdapter()
-    const [transactions, categories, profile] = await Promise.all([
+    const [transactions, categories] = await Promise.all([
       adapter.listTransactions(),
       adapter.listCategories(),
-      adapter.getProfile().catch(() => null),
     ])
 
     const normalizedFrom = from <= to ? from : to
@@ -197,46 +170,13 @@ export const analyticsService = {
       normalizedTo,
     )
 
-    let totalIncome = 0
-    let totalExpense = 0
-    for (const row of scopedTransactions) {
-      if (!countsInAvailableBalance(row)) {
-        continue
-      }
-      if (row.kind === 'income') {
-        totalIncome += row.amount
-      } else {
-        totalExpense += row.amount
-      }
-    }
-
-    // Для выбранного банка берём его последний известный баланс, иначе —
-    // накопленный итог только по операциям этого банка (без общего initial_balance).
-    let latestBankBalance: number | null = null
-    let latestBankBalanceTime = Number.NEGATIVE_INFINITY
-    if (selectedBank) {
-      for (const row of scopedTransactions) {
-        if (
-          !isBankBalanceSnapshotCandidate(row) ||
-          typeof row.balance !== 'number' ||
-          !Number.isFinite(row.balance)
-        ) {
-          continue
-        }
-        const time = new Date(row.occurred_at).getTime()
-        if (Number.isFinite(time) && time > latestBankBalanceTime) {
-          latestBankBalanceTime = time
-          latestBankBalance = row.balance
-        }
-      }
-    }
-
-    const fallbackBalance =
-      (selectedBank ? 0 : (profile?.initial_balance ?? 0)) + totalIncome - totalExpense
+    const balance = selectedBank
+      ? (computeLatestBankBalance(transactions, selectedBank) ?? 0)
+      : (computeTotalBalance(transactions) ?? 0)
 
     return {
       ...summary,
-      balance: latestBankBalance ?? fallbackBalance,
+      balance,
     }
   },
 }

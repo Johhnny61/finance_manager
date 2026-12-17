@@ -12,6 +12,7 @@ import {
   type AutomationGoal,
   type AutomationTransaction,
   type SavingsEffectPlan,
+  type SavingsTopupIntent,
 } from '../_shared/savingsAutomation.ts'
 
 const corsHeaders = {
@@ -508,6 +509,20 @@ function normalizeType(value: string | undefined): TransactionType | null {
   return null
 }
 
+function hasOccurredAt(value: unknown): boolean {
+  if (value === undefined || value === null) {
+    return false
+  }
+  return typeof value === 'string' ? value.trim().length > 0 : true
+}
+
+function resolveOccurredAt(value: unknown, fallback: string | null): string {
+  if (!hasOccurredAt(value) && fallback) {
+    return fallback
+  }
+  return parseOccurredAt(value)
+}
+
 function parseOccurredAt(value: unknown): string {
   if (value === undefined || value === null || value === '') {
     return new Date().toISOString()
@@ -829,7 +844,7 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
         bank: parsedBank,
         balance: parsedBalance,
         ai_suggested_category: false,
-        occurred_at: occurredAt,
+        occurred_at: resolveOccurredAt(body.occurred_at, bankParsed?.occurredAt ?? null),
         status: parsedStatus,
         card_mask: parsedCardMask,
         savings_goal_id: null,
@@ -870,7 +885,7 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
         bank: bankParsed?.bank ?? bank,
         balance: bankParsed?.balance ?? null,
         ai_suggested_category: false,
-        occurred_at: occurredAt,
+        occurred_at: resolveOccurredAt(body.occurred_at, bankParsed?.occurredAt ?? null),
         status: bankParsed?.status ?? 'posted',
         card_mask: bankParsed?.cardMask ?? null,
         savings_goal_id: null,
@@ -1322,9 +1337,14 @@ async function claimTransactionFallback(
     }
 
     if (payload.savings_goal_id) {
+      updates.savings_goal_id = payload.savings_goal_id
       updates.is_reviewed = true
       updates.ai_suggested_category = false
       updates.comment = payload.comment
+      if (payload.category_id || payload.category_name) {
+        updates.category_id = payload.category_id ?? existing.category_id ?? null
+        updates.category_name = payload.category_name || existing.category_name
+      }
       if (payload.exclude_from_bank_balance === true) {
         updates.balance = null
       }
@@ -1374,6 +1394,16 @@ async function finalizeMergedTransaction(
   const transactionId =
     typeof transaction.id === 'string' ? transaction.id : String(transaction.id ?? '')
   if (!transactionId) {
+    return transaction
+  }
+
+  // Операции копилки уже категоризированы и не должны переразбираться.
+  if (
+    isSavingsCategoryName(transaction.category_name) ||
+    isSavingsCategoryName(payload.category_name) ||
+    transaction.savings_goal_id ||
+    payload.savings_goal_id
+  ) {
     return transaction
   }
 
@@ -1464,7 +1494,9 @@ async function maybeNotifyDebtRepayment(
       payload.status === 'declined' ||
       transaction.status === 'declined' ||
       payload.savings_goal_id ||
-      transaction.savings_goal_id
+      transaction.savings_goal_id ||
+      isSavingsCategoryName(payload.category_name) ||
+      isSavingsCategoryName(transaction.category_name)
     ) {
       return
     }
@@ -1553,6 +1585,10 @@ async function maybeNotifyDebtRepayment(
   }
 }
 
+function isSavingsCategoryName(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'копилка'
+}
+
 async function maybeSendPush(
   admin: SupabaseClient,
   userId: string,
@@ -1569,7 +1605,9 @@ async function maybeSendPush(
     payload.status === 'declined' ||
     transaction.status === 'declined' ||
     payload.savings_goal_id ||
-    transaction.savings_goal_id
+    transaction.savings_goal_id ||
+    isSavingsCategoryName(payload.category_name) ||
+    isSavingsCategoryName(transaction.category_name)
   ) {
     return
   }
@@ -1670,6 +1708,39 @@ async function loadNearbyTransactions(
     return []
   }
   return (data ?? []) as unknown as AutomationTransaction[]
+}
+
+async function loadActiveTopupIntents(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<SavingsTopupIntent[]> {
+  const { data, error } = await admin
+    .from('savings_topup_intents')
+    .select('id, user_id, goal_id, topup_bank, amount, created_at, expires_at')
+    .eq('user_id', userId)
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(50)
+  if (error) {
+    console.error('loadActiveTopupIntents failed', error.message)
+    return []
+  }
+  return (data ?? []) as unknown as SavingsTopupIntent[]
+}
+
+async function consumeTopupIntent(
+  admin: SupabaseClient,
+  userId: string,
+  intentId: string,
+): Promise<void> {
+  const { error } = await admin
+    .from('savings_topup_intents')
+    .delete()
+    .eq('id', intentId)
+    .eq('user_id', userId)
+  if (error) {
+    console.error('consumeTopupIntent failed', error.message)
+  }
 }
 
 async function ensureSavingsCategory(
@@ -1824,6 +1895,10 @@ async function applySavingsOutcome(
     if (error) {
       console.error('paired outgoing savings update failed', error.message)
     }
+  }
+
+  if (plan.consumeIntentId) {
+    await consumeTopupIntent(admin, userId, plan.consumeIntentId)
   }
 
   const { error: notificationError } = await admin
@@ -2141,6 +2216,7 @@ Deno.serve(async (req) => {
           userId,
           payload.occurred_at,
         )
+        const topupIntents = await loadActiveTopupIntents(admin, userId)
         const plan = planSavingsAutomation({
           transaction: {
             type: payload.type,
@@ -2156,6 +2232,7 @@ Deno.serve(async (req) => {
           },
           goals: savingsGoals,
           nearbyTransactions,
+          intents: topupIntents,
         })
         if (plan) {
           const category = await ensureSavingsCategory(admin, userId, allUserCategories)

@@ -6,7 +6,9 @@
  */
 
 import {
+  useCallback,
   useEffect,
+  useRef,
   useState,
   type AnimationEvent,
   type CSSProperties,
@@ -40,6 +42,7 @@ const NBSP = '\u00A0'
 const DECIMAL_SEPARATOR = ','
 /** Должно совпадать с --odo-h в src/index.css. */
 const CELL_HEIGHT_EM = 1.2
+const TOKEN_PHASE_FALLBACK_MS = 500
 
 interface ParsedNumber {
   intDigits: string
@@ -245,6 +248,7 @@ export function RollingNumber({
   const tokens = buildTokens(parsed.intDigits, parsed.fracDigits, staggerMs)
   const signature = tokenSignature(tokens)
 
+  const visualRef = useRef<HTMLSpanElement>(null)
   const [tracked, setTracked] = useState<TrackedToken[]>(() =>
     tokens.map((token) => ({ ...token, phase: 'stable' })),
   )
@@ -275,13 +279,7 @@ export function RollingNumber({
     }
   }, [animateOnMount])
 
-  const handleTokenAnimationEnd = (
-    key: string,
-    event: AnimationEvent<HTMLSpanElement>,
-  ) => {
-    if (event.target !== event.currentTarget) {
-      return
-    }
+  const settleToken = useCallback((key: string) => {
     setTracked((prev) => {
       const current = prev.find((token) => token.key === key)
       if (!current) {
@@ -299,7 +297,60 @@ export function RollingNumber({
       }
       return prev
     })
+  }, [])
+
+  const handleTokenAnimationEnd = (
+    key: string,
+    event: AnimationEvent<HTMLSpanElement>,
+  ) => {
+    if (event.target !== event.currentTarget) {
+      return
+    }
+    settleToken(key)
   }
+
+  useEffect(() => {
+    const container = visualRef.current
+    if (!container) {
+      return
+    }
+    const handleAnimationCancel = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLElement)) {
+        return
+      }
+      const key = target.dataset.tokenKey
+      if (key) {
+        settleToken(key)
+      }
+    }
+    container.addEventListener('animationcancel', handleAnimationCancel)
+    return () => {
+      container.removeEventListener('animationcancel', handleAnimationCancel)
+    }
+  }, [settleToken])
+
+  const hasTransientTokens = tracked.some((token) => token.phase !== 'stable')
+
+  useEffect(() => {
+    if (!hasTransientTokens) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setTracked((prev) => {
+        const next: TrackedToken[] = []
+        for (const token of prev) {
+          if (token.phase === 'entering') {
+            next.push({ ...token, phase: 'stable' })
+          } else if (token.phase !== 'exiting') {
+            next.push(token)
+          }
+        }
+        return next
+      })
+    }, TOKEN_PHASE_FALLBACK_MS)
+    return () => window.clearTimeout(timer)
+  }, [hasTransientTokens, tracked])
 
   const hasSignSlot = showSign || parsed.negative
   const showPlus = parsed.positive && showSign
@@ -310,7 +361,7 @@ export function RollingNumber({
       className={cn('odo-number transition-colors duration-300', className)}
     >
       <span className="sr-only">{accessibleText}</span>
-      <span className="odo-visual" aria-hidden="true">
+      <span ref={visualRef} className="odo-visual" aria-hidden="true">
         {hasSignSlot ? (
           <span className="odo-sign">
             <span
@@ -337,6 +388,7 @@ export function RollingNumber({
         {tracked.map((token) => (
           <span
             key={token.key}
+            data-token-key={token.key}
             className={cn(
               'odo-token',
               token.phase === 'entering' && 'odo-token--entering',

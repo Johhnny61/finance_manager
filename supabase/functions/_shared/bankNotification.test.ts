@@ -251,3 +251,50 @@ test('Пуш пополнения копилки: +10 сом, Доступно 1
   assert.equal(parsed.balance, 10)
   assert.equal(parsed.cardMask, '4714***2633')
 })
+
+test('Продовый Bakai: Пополнение счета — income, без мерчанта, occurredAt из пуша', () => {
+  const parsed = parseBankNotification(
+    'Пополнение счета\nУспешное пополнение счета 10.00 KGS, MB QR Pay dt, KG, 17.12.26 21:14, 4714***2633, Доступно: 20.00 KGS',
+    'bakai',
+  )
+  assert.ok(parsed)
+  assert.equal(parsed.bank, 'bakai')
+  assert.equal(parsed.type, 'income')
+  assert.equal(parsed.status, 'posted')
+  assert.equal(parsed.amount, 10)
+  assert.equal(parsed.balance, 20)
+  assert.equal(parsed.cardMask, '4714***2633')
+  assert.equal(parsed.merchantName, null)
+  assert.equal(parsed.occurredAt, '2026-12-17T15:14:00.000Z')
+})
+
+test('Продовый MBANK QR: Purchase с QR — expense, 119.79, маска *1871', () => {
+  const parsed = parseBankNotification(
+    'Purchase : 10 KGS\nПеревод по QR\nCard : *1871\nAvailable balance: 119,79 KGS',
+    'mbank',
+  )
+  assert.ok(parsed)
+  assert.equal(parsed.bank, 'mbank')
+  assert.equal(parsed.type, 'expense')
+  assert.equal(parsed.status, 'posted')
+  assert.equal(parsed.amount, 10)
+  assert.equal(parsed.balance, 119.79)
+  assert.equal(parsed.cardMask, '*1871')
+  assert.equal(parsed.merchantName, null)
+  assert.equal(parsed.occurredAt, null)
+})
+
+test('Продовый старый «Успешный платеж»: merchantName=null', () => {
+  const parsed = parseBankNotification(
+    'Оплата\nУспешный платеж 1.00 KGS, MB Mbank, KG, 17.12.26 14:44, 4714***2633, Доступно: 0.00 KGS',
+  )
+  assert.ok(parsed)
+  assert.equal(parsed.bank, 'mbank')
+  assert.equal(parsed.type, 'expense')
+  assert.equal(parsed.status, 'posted')
+  assert.equal(parsed.amount, 1)
+  assert.equal(parsed.balance, 0)
+  assert.equal(parsed.cardMask, '4714***2633')
+  assert.equal(parsed.merchantName, null)
+  assert.equal(parsed.occurredAt, '2026-12-17T08:44:00.000Z')
+})

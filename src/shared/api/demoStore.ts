@@ -6,6 +6,7 @@ import type {
   DbEnabledFeatures,
   DbProfile,
   DbSavingsGoal,
+  DbSavingsTopupIntent,
   DbSavingsTransaction,
   DbTransaction,
   DbWeeklyDigest,
@@ -18,6 +19,7 @@ const TRANSACTIONS_KEY = 'finance.demo.transactions'
 const PROFILE_KEY = 'finance.demo.profile'
 const SAVINGS_GOALS_KEY = 'finance.demo.savingsGoals'
 const SAVINGS_TRANSACTIONS_KEY = 'finance.demo.savingsTransactions'
+const SAVINGS_TOPUP_INTENTS_KEY = 'finance.demo.savingsTopupIntents'
 const CATEGORY_BUDGETS_KEY = 'finance.demo.categoryBudgets'
 const DEBTS_KEY = 'finance.demo.debts'
 const WEEKLY_DIGESTS_KEY = 'finance.demo.weeklyDigests'
@@ -239,6 +241,25 @@ export function getDemoSavingsTransactions(): DbSavingsTransaction[] {
 
 export function setDemoSavingsTransactions(rows: DbSavingsTransaction[]): void {
   writeJson(SAVINGS_TRANSACTIONS_KEY, rows)
+}
+
+export function getDemoSavingsTopupIntents(): DbSavingsTopupIntent[] {
+  return readJson<DbSavingsTopupIntent[]>(SAVINGS_TOPUP_INTENTS_KEY, []).map((row) => ({
+    ...row,
+    user_id: String(row.user_id ?? DEMO_USER_ID),
+    goal_id: String(row.goal_id ?? ''),
+    topup_bank: isDemoBankId(row.topup_bank) ? row.topup_bank : 'other',
+    amount:
+      typeof row.amount === 'number' && Number.isFinite(row.amount)
+        ? row.amount
+        : null,
+    created_at: row.created_at ?? new Date().toISOString(),
+    expires_at: row.expires_at ?? new Date().toISOString(),
+  }))
+}
+
+export function setDemoSavingsTopupIntents(rows: DbSavingsTopupIntent[]): void {
+  writeJson(SAVINGS_TOPUP_INTENTS_KEY, rows)
 }
 
 export function getDemoCategoryBudgets(): DbCategoryBudget[] {

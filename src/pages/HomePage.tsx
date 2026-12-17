@@ -46,9 +46,10 @@ import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { cn } from '@/shared/lib/cn'
 import {
+  computeLatestBankBalance,
+  computeTotalBalance,
   countsInExpense,
   countsInIncome,
-  isBankBalanceSnapshotCandidate,
   isDeclinedTransaction,
 } from '@/shared/lib/transactionRules'
 import {
@@ -158,7 +159,6 @@ export function HomePage() {
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const [drilldown, setDrilldown] = useState<Drilldown | null>(null)
   const [drilldownOpen, setDrilldownOpen] = useState(false)
-  const [balance, setBalance] = useState<number | null>(null)
   const [bankFilter, setBankFilter] = useState<DbBankId | 'all'>('all')
   const trackedBanks = useTrackedBanks()
 
@@ -193,6 +193,7 @@ export function HomePage() {
     () => buildBankOptions(trackedBanks, transactions),
     [trackedBanks, transactions],
   )
+  const balance = useMemo(() => computeTotalBalance(transactions), [transactions])
   const activeBankFilter: DbBankId | 'all' =
     bankFilter !== 'all' && !bankOptions.includes(bankFilter)
       ? 'all'
@@ -321,12 +322,6 @@ export function HomePage() {
   ])
 
   useEffect(() => {
-    if (summary) {
-      setBalance(summary.balance)
-    }
-  }, [summary])
-
-  useEffect(() => {
     if (!selected) {
       return
     }
@@ -396,28 +391,9 @@ export function HomePage() {
   }, [activeBankFilter, range, transactions])
 
   const bankBalances = useMemo(() => {
-    const latest = new Map<DbBankId, { balance: number; time: number }>()
-    for (const transaction of transactions) {
-      if (
-        !transaction.bank ||
-        !isBankBalanceSnapshotCandidate(transaction) ||
-        typeof transaction.balance !== 'number' ||
-        !Number.isFinite(transaction.balance)
-      ) {
-        continue
-      }
-      const time = new Date(transaction.occurred_at).getTime()
-      const current = latest.get(transaction.bank)
-      if (!current || (Number.isFinite(time) && time > current.time)) {
-        latest.set(transaction.bank, {
-          balance: transaction.balance,
-          time: Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY,
-        })
-      }
-    }
     const result = new Map<DbBankId, number | null>()
     for (const bank of bankOptions) {
-      result.set(bank, latest.get(bank)?.balance ?? null)
+      result.set(bank, computeLatestBankBalance(transactions, bank))
     }
     return result
   }, [bankOptions, transactions])

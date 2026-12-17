@@ -24,6 +24,7 @@ export interface ParsedBankNotification {
   merchantName: string | null
   balance: number | null
   cardMask: string | null
+  occurredAt: string | null
 }
 
 const MAX_MERCHANT_LENGTH = 200
@@ -165,6 +166,58 @@ export function extractCardMask(text: string): string | null {
   return candidates[0]?.value ?? null
 }
 
+const PUSH_DATETIME_RE =
+  /(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?!\d)/u
+
+/**
+ * Достаёт дату/время операции из текста пуша (`17.12.26 21:14`) и переводит
+ * из Asia/Bishkek (UTC+6, без перехода на летнее время) в ISO UTC.
+ */
+export function extractPushOccurredAt(text: string): string | null {
+  const match = PUSH_DATETIME_RE.exec(text)
+  if (!match) {
+    return null
+  }
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const rawYear = Number(match[3])
+  const year = match[3]?.length === 2 ? 2000 + rawYear : rawYear
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] ? Number(match[6]) : 0
+
+  if (
+    !Number.isInteger(year) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null
+  }
+
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second) - 6 * 60 * 60 * 1000
+  const date = new Date(utcMs)
+  if (Number.isNaN(date.getTime())) {
+    return null
+  }
+  const local = new Date(utcMs + 6 * 60 * 60 * 1000)
+  if (
+    local.getUTCFullYear() !== year ||
+    local.getUTCMonth() !== month - 1 ||
+    local.getUTCDate() !== day
+  ) {
+    return null
+  }
+  return date.toISOString()
+}
+
 /** Строгие сигнатуры дохода. Проверяются после знака/эмодзи и служебных пополнений. */
 const INCOME_SIGNATURE_PATTERNS: readonly RegExp[] = [
   /(?<![\p{L}\p{N}])(?:top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|incoming|received|credit(?!\s+card)|salary|cashback|refund|reversal|p2p\s*in|transfer\s+from|credited|income)(?![\p{L}\p{N}])/iu,
@@ -203,17 +256,27 @@ const EXPENSE_SIGNATURE_PATTERNS: readonly RegExp[] = [
 /**
  * «Пополнение» в банковских push-ах часто означает оплату услуги:
  * пополнение телефона, QR-платёж, оператор связи. Такие операции — расход.
- * «MB QR Pay dt» сам по себе не делает пополнение расходом: явное «пополнение»
- * без служебного контекста классифицируется как доход.
+ * «Успешное пополнение счета» — это доход: раньше общий шаблон
+ * `/успешн... пополнени/` ошибочно относил его к служебным пополнениям.
  */
-const SERVICE_TOP_UP_PATTERNS: readonly RegExp[] = [
-  /успешн[а-я]*\s+пополнени/iu,
-  /пополнени[^.!?\n]{0,60}оплат|оплат[а-я]*[^.!?\n]{0,60}пополнени/iu,
+const PHONE_SERVICE_TOP_UP_PATTERNS: readonly RegExp[] = [
   /пополнени[^.!?\n]{0,60}(?:баланс[а-я]*\s+)?(?:телефон|номер)|(?:телефон|номер)[^.!?\n]{0,60}пополнени/iu,
   /пополнени[^.!?\n]{0,60}(?:megacom|beeline|мобильн|интернет|коммунал)/iu,
   /(?:megacom|beeline|мобильн|интернет|коммунал)[^.!?\n]{0,60}пополнени/iu,
-  /пополнени[^.!?\n]{0,24}по\s+qr|(?:оплата|платеж|платёж)[^.!?\n]{0,24}по\s+qr/iu,
   /\+996/iu,
+]
+
+const SERVICE_TOP_UP_PATTERNS: readonly RegExp[] = [
+  /пополнени[^.!?\n]{0,60}оплат|оплат[а-я]*[^.!?\n]{0,60}пополнени/iu,
+  /пополнени[^.!?\n]{0,24}по\s+qr|(?:оплата|платеж|платёж)[^.!?\n]{0,24}по\s+qr/iu,
+]
+
+/** Явные пополнения счёта/баланса: имеют приоритет над QR/Pay/dt/MB. */
+const EXPLICIT_TOP_UP_PATTERNS: readonly RegExp[] = [
+  /пополнени[ея]\s+сч[её]та/iu,
+  /успешн[а-я]*\s+пополнени[ея]/iu,
+  /зачислени/iu,
+  /(?<![\p{L}\p{N}])(?:top[-\s]?up|topup|deposit)(?![\p{L}\p{N}])/iu,
 ]
 
 const MERCHANT_LABEL_PATTERNS: readonly RegExp[] = [
@@ -224,8 +287,8 @@ const MERCHANT_LABEL_PATTERNS: readonly RegExp[] = [
 ]
 
 const MERCHANT_ACTION_PATTERNS: readonly RegExp[] = [
-  /(?:purchase|payment|paid|spend|transfer|top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|withdrawal)\s*[:\-—–]?\s*(?:to|at|for|from)?\s*([^\n\r;]{2,120})/iu,
-  /(?:оплата|оплачено|оплатили|покупка|купили|платеж|платёж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили)\s+(?:в|во|на|у|для|от|из|через|по|к|ко|пользователю|получателю|отправителю)?\s*([^\n\r;]{2,120})/iu,
+  /(?:purchase|payment|paid|spend|transfer|top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|withdrawal)[^\S\n]*[:\-—–]?[^\S\n]*(?:to|at|for|from)?[^\S\n]*([^\n\r;]{2,120})/iu,
+  /(?:оплата|оплачено|оплатили|покупка|купили|платеж|платёж|списание|списали|перевод|перевели|зачисление|зачислили|пополнение|пополнили|снятие|сняли|поступление|получили|отправили)[^\S\n]+(?:(?:в|во|на|у|для|от|из|через|по|к|ко|пользователю|получателю|отправителю)(?![\p{L}\p{N}])[^\S\n]*)?([^\n\r;]{2,120})/iu,
   /(?:в|во|на|у)\s+([A-ZА-ЯЁ«"][^\n\r;]{1,80})/iu,
 ]
 
@@ -611,6 +674,13 @@ function detectEmojiType(text: string, amountIndex: number): BankTransactionType
     : 'expense'
 }
 
+function isPhoneServiceTopUp(normalized: string): boolean {
+  if (!normalized.includes('пополнени')) {
+    return false
+  }
+  return PHONE_SERVICE_TOP_UP_PATTERNS.some((pattern) => pattern.test(normalized))
+}
+
 function isServiceTopUp(normalized: string): boolean {
   if (!normalized.includes('пополнени')) {
     return false
@@ -639,6 +709,14 @@ function detectTransactionType(text: string, amount: MoneyMatch): BankTransactio
   const emojiType = detectEmojiType(text, amount.index)
   if (emojiType) {
     return emojiType
+  }
+
+  if (isPhoneServiceTopUp(normalized)) {
+    return 'expense'
+  }
+
+  if (EXPLICIT_TOP_UP_PATTERNS.some((pattern) => pattern.test(normalized))) {
+    return 'income'
   }
 
   if (isServiceTopUp(normalized)) {
@@ -694,8 +772,25 @@ function cleanMerchantCandidate(
   // Маски карт и служебные платёжные ярлыки не должны попадать в мерчанта.
   text = text.replace(/(?<!\d)\d{4}\s*[*•xX]{2,6}\s*\d{4}(?!\d)/gu, ' ')
   text = text.replace(/(?<![\d*•xX])(?:\*{1,4}|•{1,4})\s*\d{4}(?!\d)/gu, ' ')
+  text = text.replace(/[*•]+/g, ' ')
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:у?спешн[а-яё]*\s+)?платеж(?![\p{L}\p{N}])/giu,
+    ' ',
+  )
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:у?спешн[а-яё]*\s+)?(?:у?спешн[а-яё]*\s+)?пополнение\s+сч[её]та(?![\p{L}\p{N}])/giu,
+    ' ',
+  )
+  text = text.replace(
+    /(?<![\p{L}\p{N}])у?спешн[а-яё]*\s+пополнение(?![\p{L}\p{N}])/giu,
+    ' ',
+  )
   text = text.replace(
     /(?<![\p{L}\p{N}])(?:mb\s+)?qr\s+pay(?:\s+dt)?(?![\p{L}\p{N}])/giu,
+    ' ',
+  )
+  text = text.replace(
+    /(?<![\p{L}\p{N}])mb\s+mbank(?![\p{L}\p{N}])/giu,
     ' ',
   )
   text = text.replace(
@@ -706,7 +801,7 @@ function cleanMerchantCandidate(
   text = text.replace(MONEY_SUFFIX_RE, ' ')
   text = text.replace(MONEY_PREFIX_RE, ' ')
   text = text.replace(
-    /(?<![\p{L}\p{N}])(?:kgs|kgz|сом(?:ов|а)?)(?![\p{L}\p{N}])/giu,
+    /(?<![\p{L}\p{N}])(?:kgs|kgz|kg|сом(?:ов|а)?)(?![\p{L}\p{N}])/giu,
     ' ',
   )
   text = text.replace(
@@ -715,12 +810,17 @@ function cleanMerchantCandidate(
   )
   text = text.replace(/(?:\*|•{2,}|x{2,}|X{2,}|№)\s*\d{3,4}(?!\d)/gu, ' ')
   text = text.replace(/\b\d{4,}\b/g, ' ')
-  text = text.replace(/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g, ' ')
+  text = text.replace(
+    /(?<!\d)\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?(?!\d)/gu,
+    ' ',
+  )
+  text = text.replace(/(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)/gu, ' ')
   text = text.replace(/\+?\d[\d\s()-]{7,}\d/g, ' ')
   text = text.replace(
     /(?:mbank|bakai(?:\s*bank)?|optima(?:\s*bank)?|sim\s*bank|simba|м\s*-?\s*банк|бакай(?:\s*банк)?|оптима(?:\s*банк)?|сим\s*банк|симба)/giu,
     ' ',
   )
+  text = text.replace(/(?<![\p{L}\p{N}])mb(?![\p{L}\p{N}])/giu, ' ')
 
   const stripLeadingNoise = (value: string): string => {
     let next = value
@@ -757,8 +857,11 @@ function cleanMerchantCandidate(
     text = stripLeadingNoise(text)
   }
 
+  text = text.replace(/\s*,\s*/g, ', ')
+  text = text.replace(/(?:,\s*)+/g, ', ')
   text = text.replace(/^[\s:;,.!?—–\-–—«»"']+/u, '')
   text = text.replace(/[\s:;,.!?—–\-–—«»"']+$/u, '')
+  text = text.replace(/(?:^|\s),+(\s|$)/g, ' ')
   text = text.replace(/\s+/g, ' ').trim()
 
   if (text.length < 2 || !/\p{L}{2}/u.test(text)) {
@@ -871,5 +974,6 @@ export function parseBankNotification(
     merchantName: declined ? null : extractMerchantName(text, amount, balance, detectedBank),
     balance: balance?.value ?? null,
     cardMask,
+    occurredAt: extractPushOccurredAt(text),
   }
 }

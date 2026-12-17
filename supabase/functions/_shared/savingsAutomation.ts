@@ -41,6 +41,16 @@ export interface AutomationGoal {
   calibration_status?: string | null
 }
 
+export interface SavingsTopupIntent {
+  id: string
+  user_id?: string | null
+  goal_id: string
+  topup_bank?: string | null
+  amount?: number | null
+  created_at?: string | null
+  expires_at?: string | null
+}
+
 export type SavingsMatchRole = 'storage' | 'topup'
 
 export interface SavingsMatch {
@@ -69,9 +79,12 @@ export interface SavingsEffectPlan {
   clearBalance: boolean
   /** Неразобранная парная исходящая операция в topup_bank (если найдена). */
   pairedOutgoingId: string | null
+  /** Активный intent пополнения, который нужно погасить после применения плана. */
+  consumeIntentId: string | null
 }
 
-const PAIR_WINDOW_MS = 3 * 60 * 1000
+export const SAVINGS_PAIR_WINDOW_MINUTES = 5
+const PAIR_WINDOW_MS = SAVINGS_PAIR_WINDOW_MINUTES * 60 * 1000
 
 export function getTransactionKind(
   transaction: Pick<AutomationTransaction, 'kind' | 'type'>,
@@ -127,11 +140,79 @@ function normalizeSearchText(value: string): string {
   return value.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim()
 }
 
+/** Опасные/слишком общие шаблоны: по ним нельзя матчить перевод в копилку. */
+export const BLOCKED_OUTFLOW_PATTERNS: readonly string[] = [
+  'qr',
+  'pay',
+  'перевод',
+  'перевод по qr',
+  'purchase',
+  'оплата',
+  'пополнение',
+  'mb',
+  'mbank',
+  'bakai',
+  'optima',
+  'simbank',
+  'kg',
+  'card',
+  'kgs',
+  'elqr',
+]
+
+const BLOCKED_OUTFLOW_PATTERN_SET = new Set(BLOCKED_OUTFLOW_PATTERNS)
+const OUTFLOW_GENERIC_TOKENS = new Set([
+  ...BLOCKED_OUTFLOW_PATTERNS,
+  'dt',
+  'по',
+  'в',
+  'во',
+  'на',
+  'с',
+  'со',
+  'для',
+  'из',
+  'от',
+  'к',
+  'ко',
+  'и',
+])
+
+export function normalizeOutflowPattern(value: string | null | undefined): string {
+  return normalizeSearchText(value ?? '')
+}
+
+export function isBlockedOutflowPattern(value: string | null | undefined): boolean {
+  const normalized = normalizeOutflowPattern(value)
+  if (!normalized) {
+    return true
+  }
+  if (BLOCKED_OUTFLOW_PATTERN_SET.has(normalized)) {
+    return true
+  }
+  const tokens = normalized.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  if (tokens.length === 0) {
+    return true
+  }
+  return tokens.every((token) => OUTFLOW_GENERIC_TOKENS.has(token))
+}
+
+export function sanitizeOutflowPattern(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  if (!trimmed || isBlockedOutflowPattern(trimmed)) {
+    return null
+  }
+  return trimmed
+}
+
 export function outflowPatternMatches(
   pattern: string | null | undefined,
   transaction: Pick<AutomationTransaction, 'merchant_name' | 'comment' | 'raw_text'>,
 ): boolean {
-  const rawPattern = (pattern ?? '').trim()
+  const rawPattern = sanitizeOutflowPattern(pattern)
   if (!rawPattern) {
     return false
   }
@@ -185,6 +266,9 @@ function isActiveGoal(goal: AutomationGoal): boolean {
 }
 
 function isUnsortedOrUnreviewed(transaction: AutomationTransaction): boolean {
+  if ((transaction.category_name ?? '').trim().toLowerCase() === 'копилка') {
+    return false
+  }
   if (transaction.is_reviewed !== true) {
     return true
   }
@@ -192,22 +276,71 @@ function isUnsortedOrUnreviewed(transaction: AutomationTransaction): boolean {
   return name === '' || name === 'не разобрано' || name === 'без категории'
 }
 
+function isIntentActive(intent: SavingsTopupIntent, nowMs: number): boolean {
+  if (!intent.expires_at) {
+    return true
+  }
+  const expires = new Date(intent.expires_at).getTime()
+  return Number.isFinite(expires) ? expires > nowMs : true
+}
+
+function intentAmountMatches(intent: SavingsTopupIntent, amount: number): boolean {
+  if (intent.amount === null || intent.amount === undefined) {
+    return true
+  }
+  return sameAmount(Number(intent.amount), amount)
+}
+
+/** Активный intent на пополнение конкретной цели подходящей суммы. */
+export function findActiveTopupIntent(
+  goal: AutomationGoal,
+  transaction: Pick<AutomationTransaction, 'amount'>,
+  intents: readonly SavingsTopupIntent[],
+  nowMs = Date.now(),
+): SavingsTopupIntent | null {
+  let best: SavingsTopupIntent | null = null
+  let bestTime = Number.NEGATIVE_INFINITY
+  for (const intent of intents) {
+    if (intent.goal_id !== goal.id) {
+      continue
+    }
+    if (intent.topup_bank && intent.topup_bank !== goal.topup_bank) {
+      continue
+    }
+    if (!isIntentActive(intent, nowMs)) {
+      continue
+    }
+    if (!intentAmountMatches(intent, transaction.amount)) {
+      continue
+    }
+    const created = intent.created_at ? new Date(intent.created_at).getTime() : Number.NaN
+    const comparable = Number.isFinite(created) ? created : 0
+    if (!best || comparable >= bestTime) {
+      best = intent
+      bestTime = comparable
+    }
+  }
+  return best
+}
+
 /**
  * Находит активную цель копилки для операции:
- * - 'storage' — входящая/расходная операция по карте виртуального счёта копилки;
+ * - 'storage' — входящая операция по карте виртуального счёта копилки;
  * - 'topup' — исходящий перевод из банка-источника в банк копилки.
  */
 export function findSavingsMatch(
   transaction: AutomationTransaction,
   goals: readonly AutomationGoal[],
   nearbyTransactions: readonly AutomationTransaction[] = [],
+  intents: readonly SavingsTopupIntent[] = [],
+  nowMs = Date.now(),
 ): SavingsMatch | null {
   if (isDeclinedStatus(transaction)) {
     return null
   }
   const kind = getTransactionKind(transaction)
 
-  if (transaction.bank && transaction.card_mask) {
+  if (kind === 'income' && transaction.bank && transaction.card_mask) {
     const storageGoal = goals.find(
       (goal) =>
         isActiveGoal(goal) &&
@@ -239,11 +372,18 @@ export function findSavingsMatch(
       return { goal, role: 'topup' }
     }
 
+    if (findActiveTopupIntent(goal, transaction, intents, nowMs)) {
+      return { goal, role: 'topup' }
+    }
+
     const hasPairedIncoming = nearbyTransactions.some((candidate) => {
       if (isDeclinedStatus(candidate)) {
         return false
       }
       if (getTransactionKind(candidate) !== 'income') {
+        return false
+      }
+      if (candidate.savings_goal_id !== goal.id) {
         return false
       }
       if (candidate.bank !== goal.storage_bank) {
@@ -252,15 +392,7 @@ export function findSavingsMatch(
       if (!sameAmount(candidate.amount, transaction.amount)) {
         return false
       }
-      if (!isWithinMinutes(candidate, transaction, 3)) {
-        return false
-      }
-      const category = (candidate.category_name ?? '').trim().toLowerCase()
-      return (
-        category === 'копилка' ||
-        candidate.savings_goal_id === goal.id ||
-        cardMaskMatches(candidate.card_mask, goal.match_card_mask)
-      )
+      return isWithinMinutes(candidate, transaction, SAVINGS_PAIR_WINDOW_MINUTES)
     })
     if (hasPairedIncoming) {
       return { goal, role: 'topup' }
@@ -274,9 +406,25 @@ export function planSavingsAutomation(input: {
   transaction: AutomationTransaction
   goals: readonly AutomationGoal[]
   nearbyTransactions?: readonly AutomationTransaction[]
+  intents?: readonly SavingsTopupIntent[]
+  nowMs?: number
 }): SavingsEffectPlan | null {
-  const { transaction, goals, nearbyTransactions = [] } = input
-  const match = findSavingsMatch(transaction, goals, nearbyTransactions)
+  const {
+    transaction,
+    goals,
+    nearbyTransactions = [],
+    intents = [],
+    nowMs,
+  } = input
+  const resolvedNow =
+    typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now()
+  const match = findSavingsMatch(
+    transaction,
+    goals,
+    nearbyTransactions,
+    intents,
+    resolvedNow,
+  )
   if (!match) {
     return null
   }
@@ -299,7 +447,7 @@ export function planSavingsAutomation(input: {
         if (!sameAmount(candidate.amount, transaction.amount)) {
           return false
         }
-        if (!isWithinMinutes(candidate, transaction, 3)) {
+        if (!isWithinMinutes(candidate, transaction, SAVINGS_PAIR_WINDOW_MINUTES)) {
           return false
         }
         if (candidate.savings_goal_id) {
@@ -316,6 +464,9 @@ export function planSavingsAutomation(input: {
       })
       pairedOutgoingId = paired?.id ?? null
     }
+
+    const matchingIntent =
+      kind === 'income' ? findActiveTopupIntent(goal, transaction, intents, resolvedNow) : null
 
     return {
       role,
@@ -335,8 +486,11 @@ export function planSavingsAutomation(input: {
       depositNote: goal.title,
       clearBalance: true,
       pairedOutgoingId,
+      consumeIntentId: matchingIntent?.id ?? null,
     }
   }
+
+  const matchingIntent = findActiveTopupIntent(goal, transaction, intents, resolvedNow)
 
   return {
     role,
@@ -356,34 +510,105 @@ export function planSavingsAutomation(input: {
     depositNote: goal.title,
     clearBalance: false,
     pairedOutgoingId: null,
+    consumeIntentId: matchingIntent?.id ?? null,
   }
 }
 
-/** Последний баланс банка с учётом изоляции копилки и отклонённых операций. */
+function comparableTime(value?: string | null): number {
+  if (!value) {
+    return Number.NEGATIVE_INFINITY
+  }
+  const time = new Date(value).getTime()
+  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY
+}
+
+function compareNumbers(left: number, right: number): number {
+  return left === right ? 0 : left < right ? -1 : 1
+}
+
+function compareTransactionOrder(
+  left: AutomationTransaction,
+  right: AutomationTransaction,
+): number {
+  const occurred = compareNumbers(
+    comparableTime(left.occurred_at),
+    comparableTime(right.occurred_at),
+  )
+  if (occurred !== 0) {
+    return occurred
+  }
+  const created = compareNumbers(
+    comparableTime(left.created_at),
+    comparableTime(right.created_at),
+  )
+  if (created !== 0) {
+    return created
+  }
+  const leftId = left.id ?? ''
+  const rightId = right.id ?? ''
+  return leftId === rightId ? 0 : leftId < rightId ? -1 : 1
+}
+
+function isFiniteBalance(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isBalanceEligible(transaction: AutomationTransaction): boolean {
+  return !isDeclinedStatus(transaction) && transaction.exclude_from_bank_balance !== true
+}
+
+function applySignedAmount(total: number, transaction: AutomationTransaction): number {
+  return getTransactionKind(transaction) === 'income'
+    ? total + transaction.amount
+    : total - transaction.amount
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+/** Последний снимок balance + поздние операции без снимка; fallback — сумма операций. */
 export function computeLatestBankBalance(
   transactions: readonly AutomationTransaction[],
   bank?: string,
 ): number | null {
-  let bestTime = Number.NEGATIVE_INFINITY
-  let balance: number | null = null
-  for (const transaction of transactions) {
-    if (bank && transaction.bank !== bank) {
+  const eligible = transactions.filter(
+    (transaction) =>
+      isBalanceEligible(transaction) && (!bank || transaction.bank === bank),
+  )
+  if (eligible.length === 0) {
+    return null
+  }
+
+  let snapshot: AutomationTransaction | null = null
+  for (const transaction of eligible) {
+    if (!isFiniteBalance(transaction.balance)) {
       continue
     }
-    if (isDeclinedStatus(transaction) || transaction.exclude_from_bank_balance === true) {
-      continue
-    }
-    if (typeof transaction.balance !== 'number' || !Number.isFinite(transaction.balance)) {
-      continue
-    }
-    const time = transactionTime(transaction)
-    const comparable = Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY
-    if (comparable >= bestTime) {
-      bestTime = comparable
-      balance = transaction.balance
+    if (!snapshot || compareTransactionOrder(transaction, snapshot) > 0) {
+      snapshot = transaction
     }
   }
-  return balance
+
+  if (!snapshot) {
+    let sum = 0
+    for (const transaction of eligible) {
+      sum = applySignedAmount(sum, transaction)
+    }
+    return roundMoney(sum)
+  }
+
+  let balance = snapshot.balance as number
+  for (const transaction of eligible) {
+    if (isFiniteBalance(transaction.balance)) {
+      continue
+    }
+    if (compareTransactionOrder(transaction, snapshot) <= 0) {
+      continue
+    }
+    balance = applySignedAmount(balance, transaction)
+  }
+  return roundMoney(balance)
 }
 
 /** Доступный баланс по операциям: входящие на копилку не увеличивают его. */

@@ -205,6 +205,16 @@ export interface DbSavingsTransaction {
   created_at: string
 }
 
+export interface DbSavingsTopupIntent {
+  id: string
+  user_id: string
+  goal_id: string
+  topup_bank: DbBankId
+  amount: number | null
+  created_at: string
+  expires_at: string
+}
+
 export interface DbCategoryBudget {
   id: string
   user_id: string

@@ -7,10 +7,18 @@ import {
   computeIncomeTotal,
   computeLatestBankBalance,
   findSavingsMatch,
+  isBlockedOutflowPattern,
+  outflowPatternMatches,
   planSavingsAutomation,
+  sanitizeOutflowPattern,
   type AutomationGoal,
   type AutomationTransaction,
+  type SavingsTopupIntent,
 } from '../../supabase/functions/_shared/savingsAutomation.ts'
+import {
+  computeLatestBankBalance as computeClientLatestBankBalance,
+  computeTotalBalance as computeClientTotalBalance,
+} from '../shared/lib/transactionRules.ts'
 
 function pushToTransaction(
   raw: string,
@@ -206,4 +214,367 @@ test('Исходящая с topup_bank по match_outflow_pattern тоже пр�
   assert.equal(plan.patch.savings_goal_id, goal.id)
   assert.equal(plan.patch.exclude_from_bank_balance, false)
   assert.equal(plan.createDeposit, false)
+})
+
+test('Стоп-лист: «QR» не матчится как шаблон исходящего перевода', () => {
+  assert.equal(isBlockedOutflowPattern('QR'), true)
+  assert.equal(sanitizeOutflowPattern('QR'), null)
+
+  const goal: AutomationGoal = {
+    id: 'goal-qr',
+    title: 'Отпуск',
+    storage_bank: 'bakai',
+    topup_bank: 'mbank',
+    match_card_mask: '4714***2633',
+    match_outflow_pattern: 'QR',
+    calibration_status: 'active',
+  }
+  const outgoing = pushToTransaction(
+    'MBANK\nMB QR Pay dt: 120 KGS\nCard: *1871\nBalance: 880 KGS',
+    'qr-out',
+    '2026-12-17T10:00:00Z',
+  )
+  assert.equal(outgoing.kind, 'expense')
+  assert.equal(outflowPatternMatches('QR', outgoing), false)
+  assert.equal(
+    findSavingsMatch(outgoing, [goal], [], [], Date.parse('2026-12-17T10:00:00Z')),
+    null,
+  )
+  assert.equal(
+    planSavingsAutomation({
+      transaction: outgoing,
+      goals: [goal],
+      nearbyTransactions: [],
+      nowMs: Date.parse('2026-12-17T10:00:00Z'),
+    }),
+    null,
+  )
+})
+
+test('Гонка B→A: исходящий с intent — 0 пушей, 1 deposit, MBANK уменьшается, Bakai не меняется', () => {
+  const goal: AutomationGoal = {
+    id: 'goal-race',
+    title: 'Отпуск',
+    storage_bank: 'bakai',
+    topup_bank: 'mbank',
+    match_card_mask: '4714***2633',
+    match_outflow_pattern: null,
+    calibration_status: 'active',
+  }
+  const now = Date.parse('2026-12-17T10:05:00Z')
+  const priorTime = new Date(now - 60 * 60 * 1000).toISOString()
+  const priorMbank: AutomationTransaction = {
+    id: 'prior-mbank',
+    kind: 'expense',
+    amount: 100,
+    bank: 'mbank',
+    card_mask: '*1871',
+    status: 'posted',
+    balance: 129.79,
+    category_name: 'Продукты',
+    is_reviewed: true,
+    occurred_at: priorTime,
+    created_at: priorTime,
+  }
+  const priorBakai: AutomationTransaction = {
+    id: 'prior-bakai',
+    kind: 'expense',
+    amount: 100,
+    bank: 'bakai',
+    card_mask: '4714***2633',
+    status: 'posted',
+    balance: 5000,
+    category_name: 'Продукты',
+    is_reviewed: true,
+    occurred_at: priorTime,
+    created_at: priorTime,
+  }
+  const intent: SavingsTopupIntent = {
+    id: 'intent-1',
+    goal_id: goal.id,
+    topup_bank: 'mbank',
+    amount: 10,
+    created_at: new Date(now - 10_000).toISOString(),
+    expires_at: new Date(now + 5 * 60 * 1000).toISOString(),
+  }
+  const outgoing: AutomationTransaction = {
+    ...pushToTransaction(
+      'Purchase : 10 KGS\nПеревод по QR\nCard : *1871\nAvailable balance: 119,79 KGS',
+      'race-outgoing',
+      new Date(now).toISOString(),
+    ),
+    bank: 'mbank',
+  }
+  assert.equal(outgoing.kind, 'expense')
+  assert.equal(outgoing.amount, 10)
+  assert.equal(outgoing.balance, 119.79)
+  assert.equal(outgoing.card_mask, '*1871')
+
+  const outgoingPlan = planSavingsAutomation({
+    transaction: outgoing,
+    goals: [goal],
+    nearbyTransactions: [priorMbank, priorBakai],
+    intents: [intent],
+    nowMs: now,
+  })
+  assert.ok(outgoingPlan)
+  assert.equal(outgoingPlan.role, 'topup')
+  assert.equal(outgoingPlan.consumeIntentId, 'intent-1')
+  assert.equal(outgoingPlan.createDeposit, false)
+  assert.equal(outgoingPlan.patch.savings_goal_id, goal.id)
+  assert.equal(outgoingPlan.patch.category_name, 'Копилка')
+  assert.equal(outgoingPlan.patch.exclude_from_bank_balance, false)
+
+  // category_name='Копилка' и savings_goal_id подавляют push «Выберите категорию» (0 пушей).
+  const suppressesCategoryPush = (transaction: AutomationTransaction): boolean =>
+    Boolean(transaction.savings_goal_id) ||
+    (transaction.category_name ?? '').trim().toLowerCase() === 'копилка'
+  const appliedOutgoing: AutomationTransaction = { ...outgoing, ...outgoingPlan.patch }
+  assert.equal(suppressesCategoryPush(appliedOutgoing), true)
+  assert.equal(suppressesCategoryPush(outgoing), false)
+
+  let deposits = outgoingPlan.createDeposit ? 1 : 0
+  const afterOutgoing = [priorMbank, priorBakai, appliedOutgoing]
+  assert.equal(computeLatestBankBalance(afterOutgoing, 'mbank'), 119.79)
+  assert.equal(computeLatestBankBalance(afterOutgoing, 'bakai'), 5000)
+  assert.equal(deposits, 0)
+
+  const incoming = pushToTransaction(
+    storagePush('bakai'),
+    'race-incoming',
+    new Date(now + 5000).toISOString(),
+  )
+  const incomingPlan = planSavingsAutomation({
+    transaction: incoming,
+    goals: [goal],
+    nearbyTransactions: afterOutgoing,
+    intents: [],
+    nowMs: now + 5000,
+  })
+  assert.ok(incomingPlan)
+  assert.equal(incomingPlan.role, 'storage')
+  assert.equal(incomingPlan.createDeposit, true)
+  assert.equal(incomingPlan.depositAmount, 10)
+  assert.equal(incomingPlan.clearBalance, true)
+  assert.equal(incomingPlan.consumeIntentId, null)
+  assert.equal(incomingPlan.patch.savings_goal_id, goal.id)
+  assert.equal(incomingPlan.patch.category_name, 'Копилка')
+  assert.equal(incomingPlan.patch.exclude_from_bank_balance, true)
+  if (incomingPlan.createDeposit) {
+    deposits += 1
+  }
+
+  const appliedIncoming: AutomationTransaction = {
+    ...incoming,
+    ...incomingPlan.patch,
+    balance: incomingPlan.clearBalance ? null : incoming.balance,
+  }
+  assert.equal(suppressesCategoryPush(appliedIncoming), true)
+  const afterIncoming = [...afterOutgoing, appliedIncoming]
+  assert.equal(deposits, 1)
+  assert.equal(computeLatestBankBalance(afterIncoming, 'mbank'), 119.79)
+  assert.equal(computeLatestBankBalance(afterIncoming, 'bakai'), 5000)
+})
+
+test('Единый расчёт баланса: snapshot + поздние balance=null, exclude/declined, out-of-order occurred_at', () => {
+  const cast = <T extends readonly AutomationTransaction[]>(rows: T) =>
+    rows as unknown as Parameters<typeof computeClientLatestBankBalance>[0]
+  const rows: AutomationTransaction[] = [
+    {
+      id: 'late-null',
+      kind: 'expense',
+      amount: 50,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: false,
+      occurred_at: '2026-12-17T12:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+    {
+      id: 'late-income',
+      kind: 'income',
+      amount: 20,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: false,
+      occurred_at: '2026-12-17T12:30:00Z',
+      created_at: '2026-12-17T12:30:00Z',
+    },
+    {
+      id: 'declined-newer',
+      kind: 'expense',
+      amount: 999,
+      bank: 'mbank',
+      status: 'declined',
+      balance: 1,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: false,
+      occurred_at: '2026-12-17T14:00:00Z',
+      created_at: '2026-12-17T14:00:00Z',
+    },
+    {
+      id: 'excluded-newer',
+      kind: 'expense',
+      amount: 777,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 2,
+      exclude_from_bank_balance: true,
+      source: 'bank_push',
+      category_name: 'Копилка',
+      is_reviewed: true,
+      occurred_at: '2026-12-17T14:30:00Z',
+      created_at: '2026-12-17T14:30:00Z',
+    },
+    {
+      id: 'before-snapshot-null',
+      kind: 'expense',
+      amount: 30,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: false,
+      occurred_at: '2026-12-17T10:30:00Z',
+      created_at: '2026-12-17T10:30:00Z',
+    },
+    {
+      id: 'snapshot-latest',
+      kind: 'expense',
+      amount: 100,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 900,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: false,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+    {
+      id: 'snapshot-older',
+      kind: 'expense',
+      amount: 100,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 1000,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: false,
+      occurred_at: '2026-12-17T10:00:00Z',
+      created_at: '2026-12-17T10:00:00Z',
+    },
+    {
+      id: 'bakai-snapshot',
+      kind: 'expense',
+      amount: 100,
+      bank: 'bakai',
+      status: 'posted',
+      balance: 500,
+      source: 'bank_push',
+      category_name: 'Продукты',
+      is_reviewed: true,
+      occurred_at: '2026-12-17T09:00:00Z',
+      created_at: '2026-12-17T09:00:00Z',
+    },
+  ]
+
+  // 900 (последний snapshot по occurred_at) - 50 + 20 = 870.
+  // Более поздние declined/exclude и null до snapshot игнорируются.
+  assert.equal(computeLatestBankBalance(rows, 'mbank'), 870)
+  assert.equal(computeClientLatestBankBalance(cast(rows), 'mbank'), 870)
+  assert.equal(computeClientTotalBalance(cast(rows)), 1370)
+})
+
+test('Единый расчёт баланса: fallback без snapshot и tie-break created_at/id', () => {
+  const cast = <T extends readonly AutomationTransaction[]>(rows: T) =>
+    rows as unknown as Parameters<typeof computeClientLatestBankBalance>[0]
+  const fallbackRows: AutomationTransaction[] = [
+    {
+      id: 'f1',
+      kind: 'income',
+      amount: 100,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T10:00:00Z',
+      created_at: '2026-12-17T10:00:00Z',
+    },
+    {
+      id: 'f2',
+      kind: 'expense',
+      amount: 30,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+    {
+      id: 'f3',
+      kind: 'expense',
+      amount: 999,
+      bank: 'mbank',
+      status: 'declined',
+      balance: null,
+      occurred_at: '2026-12-17T12:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+    {
+      id: 'f4',
+      kind: 'expense',
+      amount: 777,
+      bank: 'mbank',
+      status: 'posted',
+      exclude_from_bank_balance: true,
+      balance: null,
+      occurred_at: '2026-12-17T12:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+  ]
+  assert.equal(computeLatestBankBalance(fallbackRows, 'mbank'), 70)
+  assert.equal(computeClientLatestBankBalance(cast(fallbackRows), 'mbank'), 70)
+
+  const tieRows: AutomationTransaction[] = [
+    {
+      id: 'tie-a',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 900,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+    {
+      id: 'tie-b',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 850,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+    {
+      id: 'tie-c',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 800,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+  ]
+  assert.equal(computeLatestBankBalance(tieRows, 'mbank'), 800)
+  assert.equal(computeClientLatestBankBalance(cast(tieRows), 'mbank'), 800)
 })

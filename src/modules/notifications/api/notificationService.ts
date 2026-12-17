@@ -21,6 +21,25 @@ function mapNotificationRow(row: Record<string, unknown>): AppNotification {
   }
 }
 
+function isBankPushCategoryNotification(item: AppNotification): boolean {
+  return (
+    item.kind === 'bank_push_category' ||
+    item.title.trim().toLowerCase() === 'выберите категорию'
+  )
+}
+
+function isSavingsTransactionRow(row: Record<string, unknown>): boolean {
+  const categoryName =
+    typeof row.category_name === 'string'
+      ? row.category_name.trim().toLowerCase()
+      : ''
+  const goalId =
+    row.savings_goal_id === null || row.savings_goal_id === undefined
+      ? ''
+      : String(row.savings_goal_id).trim()
+  return categoryName === 'копилка' || goalId !== ''
+}
+
 /** Одна транзакция — одно уведомление: оставляем самое свежее. */
 function dedupeNotifications(items: AppNotification[]): AppNotification[] {
   const seen = new Set<string>()
@@ -117,9 +136,43 @@ export const notificationService = {
       throw error
     }
 
-    const deduped = dedupeNotifications(
-      ((data ?? []) as Array<Record<string, unknown>>).map(mapNotificationRow),
+    const mapped = ((data ?? []) as Array<Record<string, unknown>>).map(
+      mapNotificationRow,
     )
+
+    const candidateTransactionIds = new Set<string>()
+    for (const item of mapped) {
+      if (item.transaction_id && isBankPushCategoryNotification(item)) {
+        candidateTransactionIds.add(item.transaction_id)
+      }
+    }
+
+    const savingsTransactionIds = new Set<string>()
+    if (candidateTransactionIds.size > 0) {
+      const { data: transactionRows, error: transactionError } = await supabase
+        .from('transactions')
+        .select('id, category_name, savings_goal_id')
+        .eq('user_id', userId)
+        .in('id', Array.from(candidateTransactionIds))
+      if (transactionError) {
+        throw transactionError
+      }
+      for (const row of (transactionRows ?? []) as Array<Record<string, unknown>>) {
+        if (isSavingsTransactionRow(row)) {
+          savingsTransactionIds.add(String(row.id))
+        }
+      }
+    }
+
+    const visible = mapped.filter(
+      (item) =>
+        !(
+          item.transaction_id &&
+          isBankPushCategoryNotification(item) &&
+          savingsTransactionIds.has(item.transaction_id)
+        ),
+    )
+    const deduped = dedupeNotifications(visible)
 
     return {
       items: deduped.slice(0, limit),

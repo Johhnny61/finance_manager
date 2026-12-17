@@ -12,9 +12,11 @@ import {
   DEMO_USER_ID,
   getDemoCategories,
   getDemoSavingsGoals,
+  getDemoSavingsTopupIntents,
   getDemoSavingsTransactions,
   setDemoCategories,
   setDemoSavingsGoals,
+  setDemoSavingsTopupIntents,
   setDemoSavingsTransactions,
 } from '@/shared/api/demoStore'
 import { BANK_SHORT_LABELS } from '@/shared/model/banks'
@@ -22,6 +24,7 @@ import type {
   DbBankId,
   DbCreateSavingsGoal,
   DbSavingsGoal,
+  DbSavingsTopupIntent,
   DbSavingsTransaction,
   DbTransaction,
   DbUpdateSavingsGoal,
@@ -35,6 +38,7 @@ import {
   SAVINGS_CATEGORY_ICON,
   SAVINGS_CATEGORY_NAME,
 } from '@/shared/lib/transactionRules'
+import { sanitizeOutflowPattern } from '../../../../supabase/functions/_shared/savingsAutomation.ts'
 
 const BANK_IDS: readonly DbBankId[] = [
   'mbank',
@@ -46,7 +50,8 @@ const BANK_IDS: readonly DbBankId[] = [
 ]
 
 const CALIBRATION_PAIR_WINDOW_MS = 5 * 60 * 1000
-const CALIBRATION_LOOKBACK_MS = 60 * 1000
+const CALIBRATION_LOOKBACK_MS = 2 * 60 * 1000
+const TOPUP_INTENT_TTL_MS = 10 * 60 * 1000
 
 export interface CalibrationCandidate {
   incoming: DbTransaction
@@ -101,10 +106,9 @@ function mapGoalRow(row: Record<string, unknown>): DbSavingsGoal {
       typeof row.match_card_mask === 'string' && row.match_card_mask.trim()
         ? row.match_card_mask.trim()
         : null,
-    match_outflow_pattern:
-      typeof row.match_outflow_pattern === 'string' && row.match_outflow_pattern.trim()
-        ? row.match_outflow_pattern.trim()
-        : null,
+    match_outflow_pattern: sanitizeOutflowPattern(
+      typeof row.match_outflow_pattern === 'string' ? row.match_outflow_pattern : null,
+    ),
     calibration_status: mapCalibrationStatus(row.calibration_status),
     calibration_started_at:
       typeof row.calibration_started_at === 'string' && row.calibration_started_at
@@ -142,6 +146,25 @@ function mapSavingsTxRow(row: Record<string, unknown>): DbSavingsTransaction {
         ? row.transaction_id
         : null,
     created_at: String(row.created_at ?? new Date().toISOString()),
+  }
+}
+
+function mapTopupIntentRow(row: Record<string, unknown>): DbSavingsTopupIntent {
+  const amount = finiteNumberOrNull(row.amount)
+  return {
+    id: String(row.id),
+    user_id: String(row.user_id ?? ''),
+    goal_id: String(row.goal_id ?? ''),
+    topup_bank: isBankId(row.topup_bank) ? row.topup_bank : 'other',
+    amount: amount !== null && amount > 0 ? amount : null,
+    created_at:
+      typeof row.created_at === 'string' && row.created_at
+        ? row.created_at
+        : new Date().toISOString(),
+    expires_at:
+      typeof row.expires_at === 'string' && row.expires_at
+        ? row.expires_at
+        : new Date(Date.now() + TOPUP_INTENT_TTL_MS).toISOString(),
   }
 }
 
@@ -277,10 +300,7 @@ function sanitizeGoalUpdate(
     merged.match_card_mask = mask
   }
   if (payload.match_outflow_pattern !== undefined) {
-    const pattern =
-      typeof payload.match_outflow_pattern === 'string' && payload.match_outflow_pattern.trim()
-        ? payload.match_outflow_pattern.trim()
-        : null
+    const pattern = sanitizeOutflowPattern(payload.match_outflow_pattern)
     patch.match_outflow_pattern = pattern
     merged.match_outflow_pattern = pattern
   }
@@ -393,6 +413,91 @@ function findPairedOutgoing(
   return best
 }
 
+const GENERIC_OUTFLOW_NAME_WORDS = new Set([
+  'qr',
+  'pay',
+  'purchase',
+  'payment',
+  'transfer',
+  'topup',
+  'top-up',
+  'mb',
+  'mbank',
+  'bakai',
+  'optima',
+  'simbank',
+  'demir',
+  'kg',
+  'kgs',
+  'card',
+  'cards',
+  'elqr',
+  'dt',
+  'перевод',
+  'перевода',
+  'переводы',
+  'по',
+  'в',
+  'во',
+  'на',
+  'с',
+  'со',
+  'для',
+  'из',
+  'от',
+  'к',
+  'ко',
+  'и',
+  'оплата',
+  'оплаты',
+  'оплату',
+  'платеж',
+  'платёж',
+  'пополнение',
+  'пополнения',
+  'пополнить',
+  'копилка',
+  'копилки',
+  'копилку',
+  'копилке',
+  'счет',
+  'счета',
+  'счёта',
+  'счёт',
+  'карта',
+  'карты',
+  'карту',
+  'не',
+  'разобрано',
+  'без',
+  'категории',
+])
+
+function normalizeNameText(value: string): string {
+  return value.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim()
+}
+
+/** Уникальное имя получателя/мерчанта: без общих банковских слов и масок. */
+function uniqueOutflowName(value: string | null | undefined): string | null {
+  const sanitized = sanitizeOutflowPattern(value)
+  if (!sanitized) {
+    return null
+  }
+  const tokens = normalizeNameText(sanitized)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  const uniqueTokens = tokens.filter(
+    (token) =>
+      !/^\d+$/.test(token) &&
+      !GENERIC_OUTFLOW_NAME_WORDS.has(token) &&
+      /\p{L}{2}/u.test(token),
+  )
+  if (uniqueTokens.length === 0) {
+    return null
+  }
+  return sanitized.slice(0, 80)
+}
+
 function deriveOutflowPattern(
   outgoing: DbTransaction | null,
   goal: DbSavingsGoal,
@@ -400,18 +505,28 @@ function deriveOutflowPattern(
   if (!outgoing) {
     return null
   }
-  const merchant = outgoing.merchant_name?.trim() ?? ''
-  if (merchant && merchant.toLowerCase() !== 'не разобрано') {
-    return merchant.slice(0, 80)
+  const merchant = uniqueOutflowName(outgoing.merchant_name)
+  if (merchant) {
+    return merchant
+  }
+  const recipient = goal.recipient_name.trim()
+  const normalizedRecipient = normalizeNameText(recipient)
+  if (!normalizedRecipient) {
+    return null
   }
   const raw = outgoing.raw_text ?? ''
-  const recipient = goal.recipient_name.trim()
-  if (raw && recipient && raw.toLowerCase().includes(recipient.toLowerCase())) {
-    return recipient.slice(0, 80)
+  if (raw && normalizeNameText(raw).includes(normalizedRecipient)) {
+    const pattern = uniqueOutflowName(recipient)
+    if (pattern) {
+      return pattern
+    }
   }
-  const comment = outgoing.comment?.trim() ?? ''
-  if (comment && comment.toLowerCase() !== 'не разобрано') {
-    return comment.slice(0, 80)
+  const comment = outgoing.comment ?? ''
+  if (comment && normalizeNameText(comment).includes(normalizedRecipient)) {
+    const pattern = uniqueOutflowName(recipient)
+    if (pattern) {
+      return pattern
+    }
   }
   return null
 }
@@ -691,13 +806,13 @@ export const savingsService = {
         if (row.savings_goal_id) {
           return false
         }
-        const createdMs = new Date(row.created_at ?? row.occurred_at).getTime()
+        const createdMs = row.created_at ? new Date(row.created_at).getTime() : Number.NaN
         return Number.isFinite(createdMs) && createdMs >= threshold
       })
       .toSorted(
         (a, b) =>
-          new Date(b.created_at ?? b.occurred_at).getTime() -
-          new Date(a.created_at ?? a.occurred_at).getTime(),
+          new Date(b.created_at).getTime() -
+          new Date(a.created_at).getTime(),
       )
 
     return incoming.map((row) => ({
@@ -801,6 +916,70 @@ export const savingsService = {
       incoming: updatedIncoming,
       outgoing: updatedOutgoing,
       savingsTransaction: applied.transaction,
+    }
+  },
+
+  async createTopupIntent(
+    goalId: string,
+    topupBank: DbBankId,
+    amount: number | null = null,
+  ): Promise<DbSavingsTopupIntent> {
+    const safeAmount =
+      typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+        ? Math.round(amount * 100) / 100
+        : null
+    const userId = await resolveUserId()
+
+    if (!isSupabaseConfigured()) {
+      const now = new Date()
+      const row: DbSavingsTopupIntent = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        goal_id: goalId,
+        topup_bank: topupBank,
+        amount: safeAmount,
+        created_at: now.toISOString(),
+        expires_at: new Date(now.getTime() + TOPUP_INTENT_TTL_MS).toISOString(),
+      }
+      const active = getDemoSavingsTopupIntents().filter((intent) => {
+        const expires = new Date(intent.expires_at).getTime()
+        return Number.isFinite(expires) && expires > now.getTime()
+      })
+      setDemoSavingsTopupIntents([row, ...active])
+      return row
+    }
+
+    const { data, error } = await getSupabaseClient()
+      .from('savings_topup_intents')
+      .insert({
+        user_id: userId,
+        goal_id: goalId,
+        topup_bank: topupBank,
+        amount: safeAmount,
+      })
+      .select('*')
+      .single()
+    if (error || !data) {
+      throw error ?? new Error('Не удалось сохранить намерение пополнения')
+    }
+    return mapTopupIntentRow(data as Record<string, unknown>)
+  },
+
+  async consumeTopupIntent(intentId: string): Promise<void> {
+    if (!isSupabaseConfigured()) {
+      setDemoSavingsTopupIntents(
+        getDemoSavingsTopupIntents().filter((intent) => intent.id !== intentId),
+      )
+      return
+    }
+    const userId = await resolveUserId()
+    const { error } = await getSupabaseClient()
+      .from('savings_topup_intents')
+      .delete()
+      .eq('id', intentId)
+      .eq('user_id', userId)
+    if (error) {
+      throw error
     }
   },
 
