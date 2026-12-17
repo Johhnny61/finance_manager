@@ -3,10 +3,10 @@
  * - BankCards — горизонтальная лента карточек банков с балансом и фильтром.
  */
 
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import type { DbBankId } from '@/shared/model/database'
 import { bankShortLabel } from '@/shared/model/banks'
 import { cn } from '@/shared/lib/cn'
-import { formatKgsPlain } from '@/shared/lib/formatters'
 import { balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
 
 interface BankCardsProps {
@@ -50,7 +50,17 @@ export function BankCards({
               hidden && balanceMaskClass(true),
             )}
           >
-            {typeof totalBalance === 'number' ? formatKgsPlain(totalBalance) : '—'}
+            {typeof totalBalance === 'number' ? (
+              <RollingNumber
+                value={totalBalance}
+                decimals={2}
+                trimZeroDecimals
+                suffix=" сом"
+                className="text-[14px] font-semibold text-zinc-100"
+              />
+            ) : (
+              '—'
+            )}
           </span>
         </button>
 
@@ -85,7 +95,17 @@ export function BankCards({
                   hidden && typeof value === 'number' && balanceMaskClass(true),
                 )}
               >
-                {typeof value === 'number' ? formatKgsPlain(value) : '—'}
+                {typeof value === 'number' ? (
+                  <RollingNumber
+                    value={value}
+                    decimals={2}
+                    trimZeroDecimals
+                    suffix=" сом"
+                    className="text-[14px] font-semibold text-zinc-100"
+                  />
+                ) : (
+                  '—'
+                )}
               </span>
             </button>
           )

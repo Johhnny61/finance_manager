@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import type { Category } from '@/modules/categories'
-import { formatDayHeading, formatKgsPlain, formatWeekday, toDateKey } from '@/shared/lib/formatters'
+import { formatDayHeading, formatWeekday, toDateKey } from '@/shared/lib/formatters'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
 import type { Transaction } from '../model/types'
 import { TransactionRow } from './TransactionRow'
@@ -123,9 +124,13 @@ export function TransactionList({
                 </span>
               </div>
               {group.expense > 0 ? (
-                <span className="shrink-0 text-[12px] font-medium tabular-nums text-zinc-500">
-                  −{formatKgsPlain(group.expense)}
-                </span>
+                <RollingNumber
+                  value={-group.expense}
+                  decimals={2}
+                  trimZeroDecimals
+                  suffix=" сом"
+                  className="shrink-0 self-center text-[12px] font-medium text-zinc-500"
+                />
               ) : null}
             </div>
             <div className="rounded-3xl bg-zinc-900 px-3">

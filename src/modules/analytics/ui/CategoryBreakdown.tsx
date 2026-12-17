@@ -6,10 +6,10 @@
 
 import { ChevronRight, Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import { CategoryIcon } from '@/modules/categories'
 import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { cn } from '@/shared/lib/cn'
-import { formatKgsPlain } from '@/shared/lib/formatters'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
 import type { CategoryShare } from '../model/types'
 
@@ -110,8 +110,13 @@ export function CategoryBreakdown({
               <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-500">
                 Расходы
               </span>
-              <span className="mt-0.5 max-w-[88px] text-center text-[14px] font-bold leading-tight tabular-nums text-white">
-                {formatKgsPlain(total).replace(/\s*сом$/, '')}
+              <span className="mt-0.5 flex max-w-[92px] items-center justify-center text-center text-[14px] font-bold leading-tight text-white">
+                <RollingNumber
+                  value={total}
+                  decimals={2}
+                  trimZeroDecimals
+                  className="text-[14px] font-bold text-white"
+                />
               </span>
               <span className="text-[10px] font-medium text-zinc-500">сом</span>
             </div>
@@ -141,22 +146,34 @@ export function CategoryBreakdown({
                       <span className="min-w-0 truncate text-[14px] font-medium text-zinc-100">
                         {item.category_name}
                       </span>
-                      <span className="shrink-0 text-[14px] font-semibold tabular-nums text-zinc-100">
-                        {formatKgsPlain(item.amount)}
+                      <span className="shrink-0 text-[14px] font-semibold text-zinc-100">
+                        <RollingNumber
+                          value={item.amount}
+                          decimals={2}
+                          trimZeroDecimals
+                          suffix=" сом"
+                          className="text-[14px] font-semibold text-zinc-100"
+                        />
                       </span>
                     </span>
                     <span className="mt-1.5 flex items-center gap-2">
                       <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-zinc-800">
                         <span
-                          className="block h-full rounded-full transition-[width]"
+                          className="block h-full rounded-full transition-[width] duration-500 ease-out"
                           style={{
                             width: `${Math.min(Math.max(item.share * 100, 4), 100)}%`,
                             backgroundColor: item.color,
                           }}
                         />
                       </span>
-                      <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-zinc-500">
-                        {Math.round(item.share * 100)}%
+                      <span className="flex w-9 shrink-0 items-center justify-end text-[11px] text-zinc-500">
+                        <RollingNumber
+                          value={Math.round(item.share * 100)}
+                          suffix="%"
+                          durationMs={420}
+                          staggerMs={16}
+                          className="text-[11px] text-zinc-500"
+                        />
                       </span>
                     </span>
                   </span>

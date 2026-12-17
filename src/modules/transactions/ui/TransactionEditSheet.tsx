@@ -1,10 +1,10 @@
 import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
 import { notificationService } from '@/modules/notifications'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
-import { Amount } from '@/shared/ui/Amount'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import type { Transaction, TransactionKind } from '../model/types'
 import { saveCategoryRule } from '../api/categoryRules'
@@ -222,7 +222,18 @@ export function TransactionEditSheet({
     <>
       <BottomSheet open={Boolean(transaction)} title="Операция" onClose={onClose}>
         <div className="mb-4 text-center">
-          <Amount value={active.amount} kind={kind} signed size="xl" />
+          <RollingNumber
+            value={Math.abs(active.amount) * (kind === 'income' ? 1 : -1)}
+            showSign
+            decimals={2}
+            trimZeroDecimals
+            suffix=" сом"
+            className={
+              kind === 'income'
+                ? 'text-[34px] font-bold leading-none text-emerald-400'
+                : 'text-[34px] font-bold leading-none text-red-400'
+            }
+          />
           {merchantLine ? (
             <p className="mt-1.5 text-[13px] text-zinc-500">{merchantLine}</p>
           ) : null}

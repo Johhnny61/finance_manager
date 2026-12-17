@@ -1,4 +1,4 @@
-import { formatKgsPlain } from '@/shared/lib/formatters'
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
 import type { MonthlySummary } from '../model/types'
 
@@ -51,7 +51,15 @@ export function CategoryBars({ summary }: CategoryBarsProps) {
         <div key={item.category_id ?? item.category_name}>
           <div className="mb-1.5 flex items-center justify-between gap-3 text-[13px]">
             <span className="truncate text-zinc-300">{item.category_name}</span>
-            <span className="shrink-0 tabular-nums text-zinc-400">{formatKgsPlain(item.amount)}</span>
+            <span className="shrink-0 text-zinc-400">
+              <RollingNumber
+                value={item.amount}
+                decimals={2}
+                trimZeroDecimals
+                suffix=" сом"
+                className="text-zinc-400"
+              />
+            </span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
             <div

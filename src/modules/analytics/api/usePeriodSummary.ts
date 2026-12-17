@@ -66,8 +66,10 @@ export function usePeriodSummary(
   }, [bank, from, queryKey, to])
 
   const matches = state.key === queryKey
+  // Пока грузится новый период/банк, отдаём последнюю сводку — компоненты
+  // остаются смонтированными и плавно прокручивают цифры к новым значениям.
   return {
-    summary: matches ? state.summary : null,
+    summary: state.summary,
     loading: loading || !matches,
   }
 }

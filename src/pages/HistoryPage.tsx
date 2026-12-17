@@ -5,6 +5,7 @@
 
 import { CalendarDays, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import { MonthSwitcher } from '@/modules/analytics'
 import { useCategories } from '@/modules/categories'
 import { HistoryRangeSheet, type DateRange } from '@/modules/history'
@@ -26,10 +27,11 @@ import {
   toDateKey,
 } from '@/shared/lib/formatters'
 import { useTrackedBanks } from '@/shared/lib/useTrackedBanks'
-import { buildBankOptions } from '@/shared/model/banks'
+import { bankShortLabel, buildBankOptions } from '@/shared/model/banks'
 import type { DbBankId } from '@/shared/model/database'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { PageShell } from '@/shared/ui/PageShell'
+import { SkeletonText } from '@/shared/ui/Skeleton'
 
 export function HistoryPage() {
   const today = useMemo(() => new Date(), [])
@@ -110,6 +112,19 @@ export function HistoryPage() {
           ),
     [activeBankFilter, scopedTransactions],
   )
+
+  const periodTotals = useMemo(() => {
+    let income = 0
+    let expense = 0
+    for (const transaction of bankScopedTransactions) {
+      if (transaction.kind === 'income') {
+        income += transaction.amount
+      } else {
+        expense += transaction.amount
+      }
+    }
+    return { income, expense, net: income - expense }
+  }, [bankScopedTransactions])
 
   const filteredTransactions = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -202,6 +217,82 @@ export function HistoryPage() {
           </button>
         </div>
       ) : null}
+
+      <section className="mt-3 rounded-3xl bg-zinc-900 p-4" aria-label="Итоги периода">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] font-medium text-zinc-500">Итог за период</p>
+          <span className="truncate text-[12px] font-medium text-zinc-500">
+            {activeBankFilter === 'all' ? 'Все банки' : bankShortLabel(activeBankFilter)}
+          </span>
+        </div>
+        {loading ? (
+          <>
+            <span className="mt-1.5 block text-[26px] font-bold leading-none">
+              <SkeletonText sample="+12 345 сом" />
+            </span>
+            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3">
+              <div className="min-w-0">
+                <p className="text-[12px] text-zinc-500">Приходы</p>
+                <span className="mt-0.5 block text-[15px] font-semibold">
+                  <SkeletonText sample="+99 999 сом" />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[12px] text-zinc-500">Расходы</p>
+                <span className="mt-0.5 block text-[15px] font-semibold">
+                  <SkeletonText sample="−99 999 сом" />
+                </span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="mt-1.5 block">
+              <RollingNumber
+                value={periodTotals.net}
+                showSign
+                decimals={2}
+                trimZeroDecimals
+                suffix=" сом"
+                className={cn(
+                  'text-[26px] font-bold leading-none',
+                  periodTotals.net > 0
+                    ? 'text-emerald-400'
+                    : periodTotals.net < 0
+                      ? 'text-red-400'
+                      : 'text-white',
+                )}
+              />
+            </span>
+            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3">
+              <div className="min-w-0">
+                <p className="text-[12px] text-zinc-500">Приходы</p>
+                <span className="mt-0.5 block">
+                  <RollingNumber
+                    value={periodTotals.income}
+                    decimals={2}
+                    trimZeroDecimals
+                    suffix=" сом"
+                    className="text-[15px] font-semibold text-emerald-400"
+                  />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-[12px] text-zinc-500">Расходы</p>
+                <span className="mt-0.5 block">
+                  <RollingNumber
+                    value={periodTotals.expense}
+                    decimals={2}
+                    trimZeroDecimals
+                    suffix=" сом"
+                    className="text-[15px] font-semibold text-red-400"
+                  />
+                </span>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
 
       <div className="mt-4">
         <TransactionFilters value={filter} onChange={setFilter} />

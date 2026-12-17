@@ -31,6 +31,7 @@ import {
   useTransactionJournal,
   type Transaction,
 } from '@/modules/transactions'
+import { RollingNumber } from '@/components/ui/RollingNumber'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
@@ -46,7 +47,6 @@ import { useBalanceVisibility } from '@/shared/lib/useBalanceVisibility'
 import { useTrackedBanks } from '@/shared/lib/useTrackedBanks'
 import { buildBankOptions } from '@/shared/model/banks'
 import type { DbBankId, MoneyKind } from '@/shared/model/database'
-import { Amount } from '@/shared/ui/Amount'
 import { BalanceEyeButton, balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { PageShell } from '@/shared/ui/PageShell'
@@ -452,10 +452,15 @@ export function HomePage() {
               </span>
             ) : (
               <span className={cn('mt-2 block', balanceMaskClass(hidden))}>
-                <Amount
+                <RollingNumber
                   value={balance ?? 0}
-                  kind={(balance ?? 0) >= 0 ? 'income' : 'expense'}
-                  size="xl"
+                  decimals={2}
+                  trimZeroDecimals
+                  suffix=" сом"
+                  className={cn(
+                    'text-[34px] font-bold leading-none',
+                    (balance ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400',
+                  )}
                 />
               </span>
             )}
@@ -521,13 +526,13 @@ export function HomePage() {
       </section>
 
       <div className="mt-4 space-y-3">
-        {summaryLoading ? (
+        {summaryLoading && !summary ? (
           <>
             <PeriodTotalsSkeleton />
             <CategoryBreakdownSkeleton />
           </>
         ) : summary ? (
-          <FadeIn key={`${range.from}..${range.to}..${activeBankFilter}`} className="space-y-3">
+          <FadeIn className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -541,7 +546,13 @@ export function HomePage() {
                   Приходы
                 </span>
                 <span className={cn('mt-2 block', balanceMaskClass(hidden))}>
-                  <Amount value={summary.income} kind="income" size="md" />
+                  <RollingNumber
+                    value={summary.income}
+                    decimals={2}
+                    trimZeroDecimals
+                    suffix=" сом"
+                    className="text-[22px] font-semibold text-emerald-400"
+                  />
                 </span>
               </button>
               <button
@@ -556,7 +567,13 @@ export function HomePage() {
                   Расходы
                 </span>
                 <span className={cn('mt-2 block', balanceMaskClass(hidden))}>
-                  <Amount value={summary.expense} kind="expense" size="md" />
+                  <RollingNumber
+                    value={summary.expense}
+                    decimals={2}
+                    trimZeroDecimals
+                    suffix=" сом"
+                    className="text-[22px] font-semibold text-red-400"
+                  />
                 </span>
               </button>
             </div>
