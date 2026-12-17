@@ -18,6 +18,10 @@ export interface Transaction {
   bank?: DbBankId | null
   balance?: number | null
   ai_suggested_category?: boolean
+  status?: 'posted' | 'declined'
+  card_mask?: string | null
+  savings_goal_id?: string | null
+  exclude_from_bank_balance?: boolean
 }
 
 export interface CreateTransactionDTO {

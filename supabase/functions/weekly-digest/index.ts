@@ -44,6 +44,9 @@ interface TransactionRow {
   merchant_name?: string | null
   occurred_at?: string
   is_reviewed?: boolean | null
+  status?: string | null
+  exclude_from_bank_balance?: boolean | null
+  savings_goal_id?: string | null
 }
 
 interface ProfileRow {
@@ -212,6 +215,12 @@ function buildPayload(
   let uncategorizedCount = 0
 
   for (const row of rows) {
+    if (row.status === 'declined') {
+      continue
+    }
+    if (row.savings_goal_id || row.exclude_from_bank_balance === true) {
+      continue
+    }
     const time = new Date(String(row.occurred_at ?? '')).getTime()
     if (!Number.isFinite(time)) {
       continue
@@ -400,7 +409,7 @@ Deno.serve(async (req) => {
         const { data: transactionRows, error: transactionsError } = await admin
           .from('transactions')
           .select(
-            'id, type, amount, category_id, category_name, comment, merchant_name, occurred_at, is_reviewed',
+            'id, type, amount, category_id, category_name, comment, merchant_name, occurred_at, is_reviewed, status, exclude_from_bank_balance, savings_goal_id',
           )
           .eq('user_id', userId)
           .gte('occurred_at', queryStartIso)

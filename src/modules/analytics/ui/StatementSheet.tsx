@@ -10,6 +10,7 @@ import { subscribeFinanceChanges } from '@/shared/api/financeEvents'
 import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { cn } from '@/shared/lib/cn'
 import { formatKgs, toDateKey } from '@/shared/lib/formatters'
+import { countsInExpense, countsInIncome, isDeclinedTransaction } from '@/shared/lib/transactionRules'
 import { usePresence } from '@/shared/lib/usePresence'
 import type { MoneyKind } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
@@ -181,6 +182,9 @@ function StatementSheetContent({
   const rangeTransactions = useMemo(
     () =>
       transactions.filter((transaction) => {
+        if (isDeclinedTransaction(transaction)) {
+          return false
+        }
         const key = toDateKey(transaction.occurred_at)
         return key >= fromKey && key <= toKey
       }),
@@ -259,9 +263,9 @@ function StatementSheetContent({
     let expense = 0
 
     for (const transaction of visibleTransactions) {
-      if (transaction.kind === 'income') {
+      if (countsInIncome(transaction)) {
         income += transaction.amount
-      } else {
+      } else if (countsInExpense(transaction)) {
         expense += transaction.amount
       }
     }

@@ -119,7 +119,13 @@ export function getDemoCategories(): DbCategory[] {
 
 export function getDemoTransactions(): DbTransaction[] {
   ensureSeeded()
-  return readJson<DbTransaction[]>(TRANSACTIONS_KEY, DEMO_TRANSACTIONS)
+  return readJson<DbTransaction[]>(TRANSACTIONS_KEY, DEMO_TRANSACTIONS).map((row) => ({
+    ...row,
+    status: row.status === 'declined' ? 'declined' : 'posted',
+    card_mask: row.card_mask ?? null,
+    savings_goal_id: row.savings_goal_id ?? null,
+    exclude_from_bank_balance: row.exclude_from_bank_balance === true,
+  }))
 }
 
 export function setDemoCategories(rows: DbCategory[]): void {
@@ -174,8 +180,49 @@ export function setDemoProfile(profile: DbProfile): void {
   localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
 }
 
+function normalizeDemoSavingsGoal(row: DbSavingsGoal): DbSavingsGoal {
+  const calibrationStatus =
+    row.calibration_status === 'active' || row.calibration_status === 'skipped'
+      ? row.calibration_status
+      : 'pending'
+  const reminderFrequency =
+    row.reminder_frequency === 'weekly' || row.reminder_frequency === 'monthly'
+      ? row.reminder_frequency
+      : 'daily'
+  return {
+    ...row,
+    match_card_mask: row.match_card_mask ?? null,
+    match_outflow_pattern: row.match_outflow_pattern ?? null,
+    calibration_status: calibrationStatus,
+    calibration_started_at: row.calibration_started_at ?? null,
+    calibration_amount:
+      typeof row.calibration_amount === 'number' && Number.isFinite(row.calibration_amount)
+        ? row.calibration_amount
+        : null,
+    reminder_enabled: row.reminder_enabled === true,
+    reminder_frequency: reminderFrequency,
+    reminder_weekday:
+      typeof row.reminder_weekday === 'number' && Number.isFinite(row.reminder_weekday)
+        ? row.reminder_weekday
+        : null,
+    reminder_day_of_month:
+      typeof row.reminder_day_of_month === 'number' && Number.isFinite(row.reminder_day_of_month)
+        ? row.reminder_day_of_month
+        : null,
+    reminder_time:
+      typeof row.reminder_time === 'string' && /^\d{2}:\d{2}$/.test(row.reminder_time)
+        ? row.reminder_time
+        : '20:00',
+    reminder_amount:
+      typeof row.reminder_amount === 'number' && Number.isFinite(row.reminder_amount)
+        ? row.reminder_amount
+        : null,
+    next_reminder_at: row.next_reminder_at ?? null,
+  }
+}
+
 export function getDemoSavingsGoals(): DbSavingsGoal[] {
-  return readJson<DbSavingsGoal[]>(SAVINGS_GOALS_KEY, [])
+  return readJson<DbSavingsGoal[]>(SAVINGS_GOALS_KEY, []).map(normalizeDemoSavingsGoal)
 }
 
 export function setDemoSavingsGoals(rows: DbSavingsGoal[]): void {
@@ -183,7 +230,11 @@ export function setDemoSavingsGoals(rows: DbSavingsGoal[]): void {
 }
 
 export function getDemoSavingsTransactions(): DbSavingsTransaction[] {
-  return readJson<DbSavingsTransaction[]>(SAVINGS_TRANSACTIONS_KEY, [])
+  return readJson<DbSavingsTransaction[]>(SAVINGS_TRANSACTIONS_KEY, []).map((row) => ({
+    ...row,
+    source: row.source === 'auto' ? 'auto' : 'manual',
+    transaction_id: row.transaction_id ?? null,
+  }))
 }
 
 export function setDemoSavingsTransactions(rows: DbSavingsTransaction[]): void {

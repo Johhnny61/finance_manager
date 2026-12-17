@@ -18,6 +18,7 @@ export const DEMO_CATEGORIES: DbCategory[] = [
   { id: 'cat-fun', name: 'Развлечения', icon: 'clapperboard', color: '#f472b6', kind: 'expense', sort_order: 8, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
   { id: 'cat-health', name: 'Здоровье', icon: 'heart-pulse', color: '#ef4444', kind: 'expense', sort_order: 9, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
   { id: 'cat-other', name: 'Прочее', icon: 'circle-ellipsis', color: '#a1a1aa', kind: 'expense', sort_order: 10, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
+  { id: 'cat-savings', name: 'Копилка', icon: 'piggy-bank', color: '#10b981', kind: 'both', sort_order: 11, user_id: null, created_at: isoDaysAgo(40, 9, 0) },
 ]
 
 export const DEMO_TRANSACTIONS: DbTransaction[] = [

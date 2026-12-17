@@ -88,6 +88,16 @@ function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
     bank: isDbBankId(row.bank) ? row.bank : null,
     balance: mapNullableNumber(row.balance),
     ai_suggested_category: row.ai_suggested_category === true,
+    status: row.status === 'declined' ? 'declined' : 'posted',
+    card_mask:
+      typeof row.card_mask === 'string' && row.card_mask.trim().length > 0
+        ? row.card_mask.trim()
+        : null,
+    savings_goal_id:
+      row.savings_goal_id === null || row.savings_goal_id === undefined
+        ? null
+        : String(row.savings_goal_id),
+    exclude_from_bank_balance: row.exclude_from_bank_balance === true,
   }
 }
 
@@ -253,6 +263,10 @@ const demoAdapter: FinanceAdapter = {
       bank: null,
       balance: null,
       ai_suggested_category: false,
+      status: 'posted',
+      card_mask: null,
+      savings_goal_id: null,
+      exclude_from_bank_balance: false,
     }
     setDemoTransactions([row, ...getDemoTransactions()])
     notifyFinanceChanges()

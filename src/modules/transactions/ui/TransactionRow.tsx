@@ -13,6 +13,10 @@ interface TransactionRowProps {
 const UNSORTED_NAMES = new Set(['не разобрано', 'без категории'])
 
 function extractCardMask(rawText: string): string | null {
+  const full = rawText.match(/(?<!\d)\d{4}\s*[*•xX]{2,6}\s*\d{4}(?!\d)/u)
+  if (full?.[0]) {
+    return full[0].replace(/\s+/g, '')
+  }
   const match = rawText.match(/(?:\*|•{2,}|x{2,}|X{2,}|№)\s*(\d{3,4})(?!\d)/u)
   if (!match?.[1]) {
     return null
@@ -32,7 +36,7 @@ function neutralFallbackLabel(transaction: Transaction): string | null {
     return null
   }
   const normalized = raw.toLowerCase().replace(/ё/g, 'е')
-  const mask = extractCardMask(raw)
+  const mask = transaction.card_mask?.trim() || extractCardMask(raw)
 
   const looksServiceTopUp =
     /успешн[а-я]*\s+пополнени/iu.test(normalized) ||
@@ -86,6 +90,30 @@ export function TransactionRow({
   onClick,
   onSelectCategory,
 }: TransactionRowProps) {
+  if (transaction.status === 'declined') {
+    return (
+      <div className="px-1 py-3">
+        <div className="flex w-full items-center gap-3 opacity-60 saturate-50">
+          <CategoryIcon name="circle-ellipsis" color="#a1a1aa" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[16px] font-medium text-zinc-400">
+              Отклонённая операция
+            </span>
+            <span className="block truncate text-[13px] text-zinc-600">
+              {timeLabel(transaction.occurred_at)}
+            </span>
+          </span>
+          <Amount value={transaction.amount} kind={transaction.kind} signed size="sm" />
+        </div>
+        <div className="mt-1.5 pl-[52px]">
+          <span className="inline-flex rounded-full bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300/80">
+            Отклонено
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   const categorized = hasCategory(transaction, category)
   const categoryName = category?.name ?? transaction.category_name?.trim()
   const comment = transaction.comment?.trim() ?? ''

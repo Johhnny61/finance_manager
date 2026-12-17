@@ -19,7 +19,7 @@ export interface DbCreateCategory {
   name: string
   icon: string
   color: string
-  kind: MoneyKind
+  kind: CategoryKind
   sort_order?: number
   user_id?: string
 }
@@ -31,6 +31,8 @@ export interface DbUpdateCategory {
   kind?: CategoryKind
   sort_order?: number
 }
+
+export type TransactionStatus = 'posted' | 'declined'
 
 export interface DbTransaction {
   id: string
@@ -48,6 +50,10 @@ export interface DbTransaction {
   bank?: DbBankId | null
   balance?: number | null
   ai_suggested_category?: boolean
+  status?: TransactionStatus
+  card_mask?: string | null
+  savings_goal_id?: string | null
+  exclude_from_bank_balance?: boolean
 }
 
 export type DbBankId = 'mbank' | 'bakai' | 'optima' | 'demir' | 'simbank' | 'other'
@@ -107,7 +113,17 @@ export interface DbUpdateTransaction {
   occurred_at?: string
   is_reviewed?: boolean
   ai_suggested_category?: boolean
+  status?: TransactionStatus
+  card_mask?: string | null
+  savings_goal_id?: string | null
+  exclude_from_bank_balance?: boolean
+  bank?: DbBankId | null
+  balance?: number | null
+  merchant_name?: string | null
 }
+
+export type SavingsCalibrationStatus = 'pending' | 'active' | 'skipped'
+export type SavingsReminderFrequency = 'daily' | 'weekly' | 'monthly'
 
 export interface DbSavingsGoal {
   id: string
@@ -122,7 +138,43 @@ export interface DbSavingsGoal {
   topup_bank: DbBankId
   account_number: string
   recipient_name: string
+  match_card_mask: string | null
+  match_outflow_pattern: string | null
+  calibration_status: SavingsCalibrationStatus
+  calibration_started_at: string | null
+  calibration_amount: number | null
+  reminder_enabled: boolean
+  reminder_frequency: SavingsReminderFrequency
+  reminder_weekday: number | null
+  reminder_day_of_month: number | null
+  reminder_time: string
+  reminder_amount: number | null
+  next_reminder_at: string | null
   created_at: string
+}
+
+export interface DbUpdateSavingsGoal {
+  title?: string
+  target_amount?: number
+  deadline?: string | null
+  icon?: string
+  color?: string
+  storage_bank?: DbBankId
+  topup_bank?: DbBankId
+  account_number?: string
+  recipient_name?: string
+  match_card_mask?: string | null
+  match_outflow_pattern?: string | null
+  calibration_status?: SavingsCalibrationStatus
+  calibration_started_at?: string | null
+  calibration_amount?: number | null
+  reminder_enabled?: boolean
+  reminder_frequency?: SavingsReminderFrequency
+  reminder_weekday?: number | null
+  reminder_day_of_month?: number | null
+  reminder_time?: string
+  reminder_amount?: number | null
+  next_reminder_at?: string | null
 }
 
 export interface DbCreateSavingsGoal {
@@ -139,6 +191,8 @@ export interface DbCreateSavingsGoal {
 
 export type SavingsTransactionType = 'deposit' | 'withdraw'
 
+export type SavingsTransactionSource = 'manual' | 'auto'
+
 export interface DbSavingsTransaction {
   id: string
   goal_id: string
@@ -146,6 +200,8 @@ export interface DbSavingsTransaction {
   amount: number
   type: SavingsTransactionType
   note: string
+  source?: SavingsTransactionSource
+  transaction_id?: string | null
   created_at: string
 }
 

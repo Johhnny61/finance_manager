@@ -14,6 +14,7 @@ import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import { savingsService } from '../api/savingsService'
+import { CalibrationPanel } from './CalibrationPanel'
 
 export const SAVINGS_STORAGE_BANKS: readonly DbBankId[] = ['bakai', 'mbank']
 
@@ -33,6 +34,7 @@ interface CreateGoalSheetProps {
   primaryBank: DbBankId
   onClose: () => void
   onCreated: (goal: DbSavingsGoal) => void
+  onUpdated?: (goal: DbSavingsGoal) => void
 }
 
 export function CreateGoalSheet({
@@ -40,10 +42,12 @@ export function CreateGoalSheet({
   primaryBank,
   onClose,
   onCreated,
+  onUpdated,
 }: CreateGoalSheetProps) {
   const recommended = recommendStorageBank(primaryBank)
   const storageOptions = SAVINGS_STORAGE_BANKS.filter((bank) => bank !== primaryBank)
-  const [step, setStep] = useState<0 | 1>(0)
+  const [step, setStep] = useState<0 | 1 | 2>(0)
+  const [createdGoal, setCreatedGoal] = useState<DbSavingsGoal | null>(null)
   const [storageBank, setStorageBank] = useState<DbBankId>(recommended)
   const [topupBank, setTopupBank] = useState<DbBankId>(() =>
     nextTopupBank(recommended, primaryBank),
@@ -64,6 +68,7 @@ export function CreateGoalSheet({
     }
     const nextStorage = recommendStorageBank(primaryBank)
     setStep(0)
+    setCreatedGoal(null)
     setStorageBank(nextStorage)
     setTopupBank(nextTopupBank(nextStorage, primaryBank))
     setAccountNumber('')
@@ -156,7 +161,8 @@ export function CreateGoalSheet({
         recipient_name: recipientName.trim(),
       })
       onCreated(goal)
-      onClose()
+      setCreatedGoal(goal)
+      setStep(2)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Не удалось создать копилку')
     } finally {
@@ -164,7 +170,12 @@ export function CreateGoalSheet({
     }
   }
 
-  const stepTitle = step === 0 ? 'Новая копилка · банки' : 'Новая копилка · цель'
+  const stepTitle =
+    step === 0
+      ? 'Новая копилка · банки'
+      : step === 1
+        ? 'Новая копилка · цель'
+        : 'Новая копилка · калибровка'
 
   return (
     <BottomSheet
@@ -346,7 +357,7 @@ export function CreateGoalSheet({
             Далее
           </Button>
         </>
-      ) : (
+      ) : step === 1 ? (
         <>
           <div className="rounded-2xl bg-zinc-800/60 px-4 py-3 text-[12px] leading-relaxed text-zinc-400">
             Копилка: <span className="font-semibold text-zinc-200">{BANK_SHORT_LABELS[storageBank]}</span>
@@ -408,7 +419,23 @@ export function CreateGoalSheet({
             {saving ? 'Создаём…' : 'Создать копилку'}
           </Button>
         </>
-      )}
+      ) : createdGoal ? (
+        <CalibrationPanel
+          goal={createdGoal}
+          onGoalUpdated={(next) => {
+            setCreatedGoal(next)
+            onUpdated?.(next)
+          }}
+          onDone={(next) => {
+            onUpdated?.(next)
+            onClose()
+          }}
+          onSkip={(next) => {
+            onUpdated?.(next)
+            onClose()
+          }}
+        />
+      ) : null}
     </BottomSheet>
   )
 }

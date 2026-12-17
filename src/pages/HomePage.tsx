@@ -46,6 +46,12 @@ import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { cn } from '@/shared/lib/cn'
 import {
+  countsInExpense,
+  countsInIncome,
+  isBankBalanceSnapshotCandidate,
+  isDeclinedTransaction,
+} from '@/shared/lib/transactionRules'
+import {
   formatKgsPlain,
   formatPeriodRangeLabel,
   shiftDateKey,
@@ -87,6 +93,9 @@ function categoryShareKey(item: CategoryShare): string {
 const UNREVIEWED_CATEGORY_NAMES = new Set(['не разобрано', 'без категории'])
 
 function isUnreviewedTransaction(transaction: Transaction): boolean {
+  if (isDeclinedTransaction(transaction)) {
+    return false
+  }
   if (transaction.is_reviewed === false) {
     return true
   }
@@ -375,6 +384,9 @@ export function HomePage() {
   const rangeTransactions = useMemo(() => {
     const { from, to } = range
     return transactions.filter((transaction) => {
+      if (isDeclinedTransaction(transaction)) {
+        return false
+      }
       const key = toDateKey(transaction.occurred_at)
       if (key < from || key > to) {
         return false
@@ -388,6 +400,7 @@ export function HomePage() {
     for (const transaction of transactions) {
       if (
         !transaction.bank ||
+        !isBankBalanceSnapshotCandidate(transaction) ||
         typeof transaction.balance !== 'number' ||
         !Number.isFinite(transaction.balance)
       ) {
@@ -435,11 +448,15 @@ export function HomePage() {
       return []
     }
     if (drilldown.kind === 'flow') {
-      return rangeTransactions.filter((transaction) => transaction.kind === drilldown.flow)
+      return rangeTransactions.filter((transaction) =>
+        drilldown.flow === 'income'
+          ? countsInIncome(transaction)
+          : countsInExpense(transaction),
+      )
     }
     return rangeTransactions.filter(
       (transaction) =>
-        transaction.kind === 'expense' &&
+        countsInExpense(transaction) &&
         transactionCategoryKey(
           transaction,
           categoryById,

@@ -7,6 +7,12 @@ import {
   type BankId,
 } from '../_shared/bankNotification.ts'
 import { sendPushNotification } from '../_shared/notifications.ts'
+import {
+  planSavingsAutomation,
+  type AutomationGoal,
+  type AutomationTransaction,
+  type SavingsEffectPlan,
+} from '../_shared/savingsAutomation.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -48,6 +54,10 @@ interface TransactionPayload {
   balance?: number | null
   ai_suggested_category: boolean
   occurred_at: string
+  status: 'posted' | 'declined'
+  card_mask: string | null
+  savings_goal_id?: string | null
+  exclude_from_bank_balance?: boolean
 }
 
 interface ParsedBankMeta {
@@ -754,6 +764,10 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
         raw_text: storedRawText,
         ai_suggested_category: false,
         occurred_at: occurredAt,
+        status: 'posted',
+        card_mask: null,
+        savings_goal_id: null,
+        exclude_from_bank_balance: false,
       },
     }
   }
@@ -792,6 +806,8 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
       ) ?? fallbackKeywordCategory
     const parsedBank = bankParsed?.bank ?? bank
     const parsedBalance = bankParsed?.balance ?? null
+    const parsedStatus = bankParsed?.status ?? 'posted'
+    const parsedCardMask = bankParsed?.cardMask ?? null
 
     return {
       explicitCategoryName,
@@ -814,6 +830,10 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
         balance: parsedBalance,
         ai_suggested_category: false,
         occurred_at: occurredAt,
+        status: parsedStatus,
+        card_mask: parsedCardMask,
+        savings_goal_id: null,
+        exclude_from_bank_balance: false,
       },
     }
   }
@@ -851,6 +871,10 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
         balance: bankParsed?.balance ?? null,
         ai_suggested_category: false,
         occurred_at: occurredAt,
+        status: bankParsed?.status ?? 'posted',
+        card_mask: bankParsed?.cardMask ?? null,
+        savings_goal_id: null,
+        exclude_from_bank_balance: false,
       },
     }
   }
@@ -876,6 +900,10 @@ function buildTransaction(body: Record<string, unknown>): BuiltTransaction {
       raw_text: storedRawText,
       ai_suggested_category: false,
       occurred_at: occurredAt,
+      status: 'posted',
+      card_mask: null,
+      savings_goal_id: null,
+      exclude_from_bank_balance: false,
     },
   }
 }
@@ -1184,6 +1212,10 @@ async function claimTransactionViaRpc(
     p_is_reviewed: isReviewed,
     p_bank: payload.bank ?? null,
     p_balance: payload.balance ?? null,
+    p_status: payload.status,
+    p_card_mask: payload.card_mask,
+    p_savings_goal_id: payload.savings_goal_id ?? null,
+    p_exclude_from_bank_balance: payload.exclude_from_bank_balance === true,
   })
 
   if (error) {
@@ -1208,6 +1240,22 @@ async function claimTransactionFallback(
   payload: TransactionPayload,
   isReviewed: boolean,
 ): Promise<ClaimOutcome> {
+  if (payload.status === 'declined') {
+    const { data, error } = await admin
+      .from('transactions')
+      .insert({
+        user_id: userId,
+        ...payload,
+        is_reviewed: isReviewed,
+      })
+      .select('*')
+      .single()
+    if (error) {
+      throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
+    }
+    return { merged: false, transaction: data as Record<string, unknown> }
+  }
+
   const since = new Date(Date.now() - DEDUP_WINDOW_MINUTES * 60 * 1000).toISOString()
   const { data: existing, error: lookupError } = await admin
     .from('transactions')
@@ -1215,6 +1263,7 @@ async function claimTransactionFallback(
     .eq('user_id', userId)
     .eq('amount', payload.amount)
     .eq('type', payload.type)
+    .neq('status', 'declined')
     .in('source', ['apple_wallet', 'bank_push'])
     .neq('source', payload.source)
     .gte('created_at', since)
@@ -1247,6 +1296,18 @@ async function claimTransactionFallback(
     ) {
       updates.balance = payload.balance
     }
+    if (!trimOrEmpty(existing.card_mask) && payload.card_mask) {
+      updates.card_mask = payload.card_mask
+    }
+    if (!existing.savings_goal_id && payload.savings_goal_id) {
+      updates.savings_goal_id = payload.savings_goal_id
+    }
+    if (payload.exclude_from_bank_balance === true) {
+      updates.exclude_from_bank_balance = true
+    }
+    if (payload.status === 'posted' && existing.status === 'declined') {
+      updates.status = 'posted'
+    }
 
     if (
       isCategoryUndefined(existing.category_id, existing.category_name) &&
@@ -1258,6 +1319,15 @@ async function claimTransactionFallback(
       updates.category_name = payload.category_name
       updates.ai_suggested_category = payload.ai_suggested_category
       updates.is_reviewed = false
+    }
+
+    if (payload.savings_goal_id) {
+      updates.is_reviewed = true
+      updates.ai_suggested_category = false
+      updates.comment = payload.comment
+      if (payload.exclude_from_bank_balance === true) {
+        updates.balance = null
+      }
     }
 
     const { data: updated, error: updateError } = await admin
@@ -1390,6 +1460,14 @@ async function maybeNotifyDebtRepayment(
     if (payload.type !== 'income') {
       return
     }
+    if (
+      payload.status === 'declined' ||
+      transaction.status === 'declined' ||
+      payload.savings_goal_id ||
+      transaction.savings_goal_id
+    ) {
+      return
+    }
     const transactionId =
       typeof transaction.id === 'string' ? transaction.id : String(transaction.id ?? '')
     if (!transactionId) {
@@ -1487,6 +1565,15 @@ async function maybeSendPush(
     return
   }
 
+  if (
+    payload.status === 'declined' ||
+    transaction.status === 'declined' ||
+    payload.savings_goal_id ||
+    transaction.savings_goal_id
+  ) {
+    return
+  }
+
   const amountText = formatAmount(payload.amount)
   const comment = typeof transaction.comment === 'string' ? transaction.comment : payload.comment
   const merchantName =
@@ -1540,6 +1627,216 @@ async function maybeSendPush(
     await sendPushNotification(admin, userId, notification)
   } catch (error) {
     console.error('sendPushNotification failed', error)
+  }
+}
+
+
+async function loadActiveSavingsGoals(
+  admin: SupabaseClient,
+  userId: string,
+): Promise<AutomationGoal[]> {
+  const { data, error } = await admin
+    .from('savings_goals')
+    .select('id, title, storage_bank, topup_bank, match_card_mask, match_outflow_pattern, calibration_status')
+    .eq('user_id', userId)
+    .eq('calibration_status', 'active')
+  if (error) {
+    console.error('loadActiveSavingsGoals failed', error.message)
+    return []
+  }
+  return (data ?? []) as unknown as AutomationGoal[]
+}
+
+async function loadNearbyTransactions(
+  admin: SupabaseClient,
+  userId: string,
+  occurredAt: string,
+): Promise<AutomationTransaction[]> {
+  const parsed = new Date(occurredAt).getTime()
+  const base = Number.isFinite(parsed) ? parsed : Date.now()
+  const windowMs = 5 * 60 * 1000
+  const from = new Date(base - windowMs).toISOString()
+  const to = new Date(base + windowMs).toISOString()
+  const { data, error } = await admin
+    .from('transactions')
+    .select('*')
+    .eq('user_id', userId)
+    .gte('occurred_at', from)
+    .lte('occurred_at', to)
+    .order('occurred_at', { ascending: false })
+    .limit(200)
+  if (error) {
+    console.error('loadNearbyTransactions failed', error.message)
+    return []
+  }
+  return (data ?? []) as unknown as AutomationTransaction[]
+}
+
+async function ensureSavingsCategory(
+  admin: SupabaseClient,
+  userId: string,
+  categories: UserCategory[],
+): Promise<{ id: string; name: string } | null> {
+  const existing = categories.find(
+    (category) => category.name.trim().toLowerCase() === 'копилка',
+  )
+  if (existing) {
+    return { id: existing.id, name: existing.name }
+  }
+  const { data, error } = await admin
+    .from('categories')
+    .insert({
+      user_id: userId,
+      name: 'Копилка',
+      type: 'both',
+      icon: 'piggy-bank',
+      color: '#10b981',
+      sort_order: 99,
+    })
+    .select('id, name')
+    .single()
+  if (error) {
+    const { data: retry } = await admin
+      .from('categories')
+      .select('id, name')
+      .eq('user_id', userId)
+      .ilike('name', 'Копилка')
+      .limit(1)
+      .maybeSingle()
+    if (retry?.id) {
+      return { id: String(retry.id), name: String(retry.name ?? 'Копилка') }
+    }
+    console.error('ensureSavingsCategory failed', error.message)
+    return null
+  }
+  return { id: String(data.id), name: String(data.name ?? 'Копилка') }
+}
+
+async function applySavingsAutoDeposit(
+  admin: SupabaseClient,
+  userId: string,
+  goalId: string,
+  amount: number,
+  note: string,
+  transactionId: string,
+): Promise<void> {
+  const { error } = await admin.rpc('savings_apply_auto_deposit', {
+    p_user_id: userId,
+    p_goal_id: goalId,
+    p_amount: amount,
+    p_note: note,
+    p_transaction_id: transactionId,
+  })
+  if (!error) {
+    return
+  }
+  if (!isMissingRpcError(error)) {
+    console.error('savings_apply_auto_deposit RPC failed', error.message)
+    return
+  }
+
+  // Fallback, если миграция с RPC ещё не применена: дедуп по transaction_id.
+  const { data: existing } = await admin
+    .from('savings_transactions')
+    .select('id')
+    .eq('goal_id', goalId)
+    .eq('transaction_id', transactionId)
+    .maybeSingle()
+  if (existing) {
+    return
+  }
+  const { data: goal } = await admin
+    .from('savings_goals')
+    .select('current_amount')
+    .eq('id', goalId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (!goal) {
+    return
+  }
+  const { error: insertError } = await admin.from('savings_transactions').insert({
+    goal_id: goalId,
+    user_id: userId,
+    amount,
+    type: 'deposit',
+    note,
+    source: 'auto',
+    transaction_id: transactionId,
+  })
+  if (insertError) {
+    if ((insertError as { code?: string }).code !== '23505') {
+      console.error('savings auto deposit insert failed', insertError.message)
+    }
+    return
+  }
+  const nextAmount =
+    Math.round((Number(goal.current_amount ?? 0) + amount) * 100) / 100
+  const { error: updateError } = await admin
+    .from('savings_goals')
+    .update({ current_amount: nextAmount })
+    .eq('id', goalId)
+    .eq('user_id', userId)
+  if (updateError) {
+    console.error('savings auto deposit goal update failed', updateError.message)
+  }
+}
+
+async function applySavingsOutcome(
+  admin: SupabaseClient,
+  userId: string,
+  transaction: Record<string, unknown>,
+  plan: SavingsEffectPlan,
+  categoryId: string | null,
+): Promise<void> {
+  const transactionId =
+    typeof transaction.id === 'string' ? transaction.id : String(transaction.id ?? '')
+  if (!transactionId) {
+    return
+  }
+
+  if (plan.createDeposit) {
+    await applySavingsAutoDeposit(
+      admin,
+      userId,
+      plan.goalId,
+      plan.depositAmount,
+      plan.depositNote,
+      transactionId,
+    )
+  }
+
+  const relatedIds = [transactionId]
+  if (plan.pairedOutgoingId) {
+    relatedIds.push(plan.pairedOutgoingId)
+    const { error } = await admin
+      .from('transactions')
+      .update({
+        savings_goal_id: plan.goalId,
+        exclude_from_bank_balance: false,
+        category_id: categoryId,
+        category_name: 'Копилка',
+        comment: plan.title,
+        ai_suggested_category: false,
+        is_reviewed: true,
+      })
+      .eq('id', plan.pairedOutgoingId)
+      .eq('user_id', userId)
+    if (error) {
+      console.error('paired outgoing savings update failed', error.message)
+    }
+  }
+
+  const { error: notificationError } = await admin
+    .from('notifications')
+    .update({ read_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .in('transaction_id', relatedIds)
+    .is('read_at', null)
+  if (notificationError) {
+    console.error(
+      'applySavingsOutcome: не удалось закрыть уведомления',
+      notificationError.message,
+    )
   }
 }
 
@@ -1686,11 +1983,47 @@ Deno.serve(async (req) => {
     const admin = getAdminClient()
     const userId = await resolveUserId(admin, req, body)
     const { payload, explicitCategoryName, keywordCategory, bankMeta } = buildTransaction(body)
+    const isAutoSource = AUTO_SOURCES.has(payload.source)
+
+    if (payload.status === 'declined') {
+      payload.category_id = null
+      payload.category_name = 'Не разобрано'
+      payload.comment = ''
+      payload.merchant_name = null
+      payload.ai_suggested_category = false
+      let declinedTransaction: Record<string, unknown>
+      if (isAutoSource) {
+        const outcome =
+          (await claimTransactionViaRpc(admin, userId, payload, true)) ??
+          (await claimTransactionFallback(admin, userId, payload, true))
+        declinedTransaction = outcome.transaction
+      } else {
+        const { data, error } = await admin
+          .from('transactions')
+          .insert({
+            user_id: userId,
+            ...payload,
+            is_reviewed: true,
+          })
+          .select('*')
+          .single()
+        if (error) {
+          throw new HttpError(500, `Не удалось сохранить операцию: ${error.message}`)
+        }
+        declinedTransaction = data as Record<string, unknown>
+      }
+      return json(
+        {
+          transaction: declinedTransaction,
+          transaction_id: declinedTransaction.id,
+        },
+        201,
+      )
+    }
 
     const userCategories = await loadUserCategories(admin, userId, payload.type)
     const allUserCategories = await loadUserCategories(admin, userId, null)
 
-    const isAutoSource = AUTO_SOURCES.has(payload.source)
     let isReviewed = false
     let aiAttemptedMerchant: string | null = null
 
@@ -1798,6 +2131,50 @@ Deno.serve(async (req) => {
       isReviewed = isResolved
     }
 
+    let savingsPlan: SavingsEffectPlan | null = null
+    let savingsCategoryId: string | null = null
+    if (payload.bank || payload.card_mask) {
+      const savingsGoals = await loadActiveSavingsGoals(admin, userId)
+      if (savingsGoals.length > 0) {
+        const nearbyTransactions = await loadNearbyTransactions(
+          admin,
+          userId,
+          payload.occurred_at,
+        )
+        const plan = planSavingsAutomation({
+          transaction: {
+            type: payload.type,
+            amount: payload.amount,
+            bank: payload.bank ?? null,
+            card_mask: payload.card_mask,
+            status: payload.status,
+            category_name: payload.category_name,
+            comment: payload.comment,
+            merchant_name: payload.merchant_name,
+            raw_text: payload.raw_text,
+            occurred_at: payload.occurred_at,
+          },
+          goals: savingsGoals,
+          nearbyTransactions,
+        })
+        if (plan) {
+          const category = await ensureSavingsCategory(admin, userId, allUserCategories)
+          savingsCategoryId = category?.id ?? null
+          payload.category_id = savingsCategoryId
+          payload.category_name = 'Копилка'
+          payload.comment = plan.title
+          payload.ai_suggested_category = false
+          payload.savings_goal_id = plan.goalId
+          payload.exclude_from_bank_balance = plan.patch.exclude_from_bank_balance
+          if (plan.clearBalance) {
+            payload.balance = null
+          }
+          isReviewed = true
+          savingsPlan = plan
+        }
+      }
+    }
+
     let merged = false
     let transaction: Record<string, unknown>
 
@@ -1835,6 +2212,9 @@ Deno.serve(async (req) => {
         allUserCategories,
         aiAttemptedMerchant,
       )
+      if (savingsPlan) {
+        await applySavingsOutcome(admin, userId, finalized, savingsPlan, savingsCategoryId)
+      }
       // При склейке push не отправляем.
       return json(
         {
@@ -1846,8 +2226,12 @@ Deno.serve(async (req) => {
       )
     }
 
-    await maybeSendPush(admin, userId, transaction, payload)
-    await maybeNotifyDebtRepayment(admin, userId, transaction, payload)
+    if (savingsPlan) {
+      await applySavingsOutcome(admin, userId, transaction, savingsPlan, savingsCategoryId)
+    } else {
+      await maybeSendPush(admin, userId, transaction, payload)
+      await maybeNotifyDebtRepayment(admin, userId, transaction, payload)
+    }
 
     const response: Record<string, unknown> = {
       transaction,

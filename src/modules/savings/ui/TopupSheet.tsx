@@ -1,21 +1,26 @@
 /**
  * Карта файла:
  * - SavingsTopupSheet — пополнение копилки: сумма, выбор банка-источника
- *   (без банка копилки), QR-ссылка, «Открыть в приложении банка»,
- *   «Зачислить в прогресс»
+ *   (без банка копилки), QR-ссылка, «Сохранить QR» (PNG/Web Share/iOS),
+ *   «Открыть в приложении банка», «Зачислить в прогресс»
  */
 
-import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Download, ExternalLink, Loader2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildSavingsTopupPayload } from '@/lib/elqr'
 import { triggerHaptic } from '@/lib/haptics'
-import { copyText } from '@/shared/lib/clipboard'
 import { cn } from '@/shared/lib/cn'
 import { BANK_DISPLAY_ORDER, BANK_SHORT_LABELS } from '@/shared/model/banks'
 import type { DbBankId, DbSavingsGoal } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { savingsService } from '../api/savingsService'
+import {
+  buildSavingsQrFile,
+  downloadQrFile,
+  isIosDevice,
+  tryShareQrFile,
+} from '../lib/qrImage'
 import { SavingsQr } from './SavingsQr'
 
 function parseAmountText(value: string): number {
@@ -57,7 +62,28 @@ export function SavingsTopupSheet({
   const [qrError, setQrError] = useState('')
   const [error, setError] = useState('')
   const [applying, setApplying] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [qrBusy, setQrBusy] = useState(false)
+  const [qrNotice, setQrNotice] = useState('')
+  const [qrPreviewUrl, setQrPreviewUrl] = useState<string | null>(null)
+  const qrPreviewUrlRef = useRef<string | null>(null)
+
+  const clearQrPreview = () => {
+    if (qrPreviewUrlRef.current) {
+      URL.revokeObjectURL(qrPreviewUrlRef.current)
+      qrPreviewUrlRef.current = null
+    }
+    setQrPreviewUrl(null)
+  }
+
+  useEffect(
+    () => () => {
+      if (qrPreviewUrlRef.current) {
+        URL.revokeObjectURL(qrPreviewUrlRef.current)
+        qrPreviewUrlRef.current = null
+      }
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!goal) {
@@ -71,8 +97,15 @@ export function SavingsTopupSheet({
     setQrError('')
     setError('')
     setApplying(false)
-    setCopied(false)
+    setQrBusy(false)
+    setQrNotice('')
+    clearQrPreview()
   }, [goal, primaryBank])
+
+  useEffect(() => {
+    setQrNotice('')
+    clearQrPreview()
+  }, [link])
 
   const active = goal ?? shownGoal
   const amount = useMemo(() => parseAmountText(amountText), [amountText])
@@ -143,14 +176,42 @@ export function SavingsTopupSheet({
     }
   }
 
-  const copyLink = async () => {
-    if (!link) {
+  const saveQr = async () => {
+    if (!active || !link || qrBusy) {
       return
     }
-    const ok = await copyText(link)
-    if (ok) {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+    setQrBusy(true)
+    setQrNotice('')
+    setError('')
+    try {
+      const file = await buildSavingsQrFile({
+        link,
+        title: active.title,
+        amount,
+      })
+      const shareResult = await tryShareQrFile(file, `QR · ${active.title}`)
+      if (shareResult === 'shared') {
+        triggerHaptic('success')
+        setQrNotice('QR готов — сохраните его в Фото или отправьте')
+        return
+      }
+      if (shareResult === 'cancelled') {
+        return
+      }
+      if (isIosDevice()) {
+        clearQrPreview()
+        const url = URL.createObjectURL(file)
+        qrPreviewUrlRef.current = url
+        setQrPreviewUrl(url)
+      } else {
+        downloadQrFile(file)
+        triggerHaptic('success')
+        setQrNotice('QR сохранён в файл qr.png')
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось сохранить QR')
+    } finally {
+      setQrBusy(false)
     }
   }
 
@@ -250,21 +311,39 @@ export function SavingsTopupSheet({
                 className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-zinc-800 px-3 text-[13px] font-semibold text-zinc-100 transition-transform duration-150 active:scale-[0.97]"
               >
                 <ExternalLink size={15} />
-                Открыть в банке
+                Открыть в приложении банка
               </a>
               <button
                 type="button"
-                onClick={() => void copyLink()}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-zinc-800 px-3 text-[13px] font-semibold text-zinc-100 transition-transform duration-150 active:scale-[0.97]"
+                disabled={qrBusy}
+                onClick={() => void saveQr()}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-zinc-800 px-3 text-[13px] font-semibold text-zinc-100 transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
               >
-                {copied ? (
-                  <Check size={15} className="text-emerald-400" />
+                {qrBusy ? (
+                  <Loader2 size={15} className="animate-spin" />
                 ) : (
-                  <Copy size={15} />
+                  <Download size={15} />
                 )}
-                {copied ? 'Ссылка скопирована' : 'Копировать ссылку'}
+                {qrBusy ? 'Готовим PNG…' : 'Сохранить QR'}
               </button>
             </div>
+            {qrPreviewUrl ? (
+              <div className="mt-3 rounded-2xl bg-white p-3 text-center">
+                <img
+                  src={qrPreviewUrl}
+                  alt="QR для пополнения копилки"
+                  className="mx-auto block w-full max-w-[340px] rounded-xl"
+                />
+                <p className="mt-2 text-[12px] font-semibold text-zinc-800">
+                  Зажмите QR для сохранения в Фото
+                </p>
+              </div>
+            ) : null}
+            {qrNotice && !qrPreviewUrl ? (
+              <p className="mt-3 text-center text-[12px] font-medium text-emerald-400">
+                {qrNotice}
+              </p>
+            ) : null}
           </>
         ) : null}
       </div>

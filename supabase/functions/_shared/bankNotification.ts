@@ -3,17 +3,27 @@
  *
  * Модуль не использует Deno API, поэтому его можно проверять обычным Node.
  * На вход принимает уже собранный текст уведомления (title + body или raw_text).
+ *
+ * Строгий порядок:
+ * 1. Отказ банка (RU/EN) — status='declined', мерчант не извлекается.
+ * 2. Явный знак/эмодзи и явные доходы/пополнения (выше QR/Pay/dt).
+ * 3. Служебные «пополнения» (телефон, QR-оплата) и расходы.
+ * 4. Fallback — расход.
  */
 
 export type BankId = 'mbank' | 'bakai' | 'optima' | 'simbank'
 export type BankTransactionType = 'income' | 'expense'
+export type BankTransactionStatus = 'posted' | 'declined'
 
 export interface ParsedBankNotification {
   bank: BankId | null
   type: BankTransactionType
+  status: BankTransactionStatus
+  declined: boolean
   amount: number
   merchantName: string | null
   balance: number | null
+  cardMask: string | null
 }
 
 const MAX_MERCHANT_LENGTH = 200
@@ -76,7 +86,7 @@ const MONEY_PREFIX_RE = new RegExp(
 )
 
 const BALANCE_RE = new RegExp(
-  String.raw`(?:баланс(?:\s+(?:после\s+операции|карты))?|остаток(?:\s+(?:на\s+счет[еу]|средств))?|доступн(?:ый|о)(?:\s+(?:остаток|к\s+использованию))?|balance(?:\s+after\s+transaction)?|available(?:\s+balance)?)[^\d\n+\-−]{0,30}(${MONEY_NUMBER_SOURCE})`,
+  String.raw`(?:баланс(?:\s+(?:после\s+операции|карты))?|остаток(?:\s+(?:на\s+счет[еу]|средств))?|доступн(?:ый|о)(?:\s+(?:остаток|к\s+использованию|баланс))?|balance(?:\s+after\s+transaction)?|available(?:\s+balance)?)[^\d\n+\-−]{0,30}(${MONEY_NUMBER_SOURCE})`,
   'iu',
 )
 
@@ -95,13 +105,69 @@ const ACTION_CONTEXT_RE =
 
 const FEE_CONTEXT_RE = /(?:комисси|сбор|fee)/iu
 
+/** Явные отказы банка (RU + EN). Проверяются самым первым правилом. */
+const DECLINED_PATTERNS: readonly RegExp[] = [
+  /(?<![\p{L}\p{N}])(?:отклонен[а-яё]*|отклонён[а-яё]*|отказ(?:ан[а-яё]*|ано)?|отказан[а-яё]*)(?![\p{L}\p{N}])/iu,
+  /недостаточно\s+средств/iu,
+  /(?:операция|платеж|платёж|покупка|перевод|списание|зачисление|транзакция)[^.!?\n]{0,48}не\s+(?:прошл[а-яё]*|выполнен[а-яё]*|завершен[а-яё]*|завершён[а-яё]*|удал[а-яё]*|успешн[а-яё]*)/iu,
+  /(?<![\p{L}\p{N}])не\s+(?:прошл[а-яё]*|выполнен[а-яё]*|завершен[а-яё]*|завершён[а-яё]*|удал[а-яё]*)(?![\p{L}\p{N}])/iu,
+  /(?:превышен\s+лимит|лимит\s+превышен|недостаточно\s+денег)/iu,
+  /(?<![\p{L}\p{N}])(?:declined|denied|rejected|failed|unsuccessful|insufficient\s+funds|not\s+enough\s+(?:funds|money)|transaction\s+(?:failed|declined|rejected|denied)|payment\s+(?:failed|declined|rejected|denied)|card\s+declined)(?![\p{L}\p{N}])/iu,
+]
+
+/** Проверяет, является ли уведомление отказом банка в проведении операции. */
+export function isDeclinedBankNotification(text: string): boolean {
+  const normalized = text.replace(/ё/g, 'е')
+  return DECLINED_PATTERNS.some((pattern) => pattern.test(normalized))
+}
+
+const FULL_CARD_MASK_RE = /(?<!\d)(\d{4})\s*[*•xX]{2,6}\s*(\d{4})(?!\d)/gu
+const SHORT_CARD_MASK_RE = /(?<![\d*•xX])(\*{1,4}|•{1,4}|x{2,4}|X{2,4})\s*(\d{4})(?!\d)/gu
+
 /**
- * Строгие сигнатуры дохода. Проверяются после явного знака/эмодзи и после
- * служебных «пополнений» (телефон, QR, оператор связи), которые являются
- * расходом, даже если в тексте есть слово «пополнение».
+ * Достаёт маску карты из текста: «4714***2633», «*2633», «**1234».
+ * Возвращает null, если маски в тексте нет.
  */
+export function extractCardMask(text: string): string | null {
+  const candidates: Array<{ index: number; length: number; value: string }> = []
+
+  for (const match of text.matchAll(FULL_CARD_MASK_RE)) {
+    const first = match[1]
+    const last = match[2]
+    if (!first || !last) {
+      continue
+    }
+    candidates.push({
+      index: match.index ?? 0,
+      length: match[0].length,
+      value: `${first}***${last}`,
+    })
+  }
+
+  for (const match of text.matchAll(SHORT_CARD_MASK_RE)) {
+    const stars = match[1]
+    const last = match[2]
+    if (!stars || !last) {
+      continue
+    }
+    candidates.push({
+      index: match.index ?? 0,
+      length: match[0].length,
+      value: `${'*'.repeat(stars.length)}${last}`,
+    })
+  }
+
+  if (candidates.length === 0) {
+    return null
+  }
+
+  candidates.sort((a, b) => a.index - b.index || b.length - a.length)
+  return candidates[0]?.value ?? null
+}
+
+/** Строгие сигнатуры дохода. Проверяются после знака/эмодзи и служебных пополнений. */
 const INCOME_SIGNATURE_PATTERNS: readonly RegExp[] = [
-  /(?<![\p{L}\p{N}])(?:top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|incoming|received|credit(?!\s+card)|salary|cashback|refund|reversal|p2p\s*in|transfer\s+from)(?![\p{L}\p{N}])/iu,
+  /(?<![\p{L}\p{N}])(?:top[-\s]?up|topup|cash[-\s]?in|cashin|deposit|incoming|received|credit(?!\s+card)|salary|cashback|refund|reversal|p2p\s*in|transfer\s+from|credited|income)(?![\p{L}\p{N}])/iu,
   /пополнени/iu,
   /зачислени/iu,
   /поступлени/iu,
@@ -120,7 +186,7 @@ const INCOME_SIGNATURE_PATTERNS: readonly RegExp[] = [
 
 /** Строгие сигнатуры расхода. */
 const EXPENSE_SIGNATURE_PATTERNS: readonly RegExp[] = [
-  /(?<![\p{L}\p{N}])(?:purchase|payment|withdrawal|cash[-\s]?out|debit|paid|spend|outgoing|transfer\s+to|pos|atm)(?![\p{L}\p{N}])/iu,
+  /(?<![\p{L}\p{N}])(?:purchase|payment|withdrawal|cash[-\s]?out|debit|paid|spend|spending|outgoing|transfer\s+to|pos|atm|qr\s*pay|mb\s+qr\s+pay)(?![\p{L}\p{N}])/iu,
   /оплат/iu,
   /покупк/iu,
   /списан/iu,
@@ -137,6 +203,8 @@ const EXPENSE_SIGNATURE_PATTERNS: readonly RegExp[] = [
 /**
  * «Пополнение» в банковских push-ах часто означает оплату услуги:
  * пополнение телефона, QR-платёж, оператор связи. Такие операции — расход.
+ * «MB QR Pay dt» сам по себе не делает пополнение расходом: явное «пополнение»
+ * без служебного контекста классифицируется как доход.
  */
 const SERVICE_TOP_UP_PATTERNS: readonly RegExp[] = [
   /успешн[а-я]*\s+пополнени/iu,
@@ -144,7 +212,7 @@ const SERVICE_TOP_UP_PATTERNS: readonly RegExp[] = [
   /пополнени[^.!?\n]{0,60}(?:баланс[а-я]*\s+)?(?:телефон|номер)|(?:телефон|номер)[^.!?\n]{0,60}пополнени/iu,
   /пополнени[^.!?\n]{0,60}(?:megacom|beeline|мобильн|интернет|коммунал)/iu,
   /(?:megacom|beeline|мобильн|интернет|коммунал)[^.!?\n]{0,60}пополнени/iu,
-  /пополнени[^.!?\n]{0,60}qr|qr[^.!?\n]{0,60}пополнени/iu,
+  /пополнени[^.!?\n]{0,24}по\s+qr|(?:оплата|платеж|платёж)[^.!?\n]{0,24}по\s+qr/iu,
   /\+996/iu,
 ]
 
@@ -185,6 +253,7 @@ const MERCHANT_TECH_WORDS = new Set([
   'cashin',
   'purchase',
   'payment',
+  'pay',
   'paid',
   'spend',
   'transfer',
@@ -203,11 +272,20 @@ const MERCHANT_TECH_WORDS = new Set([
   'card',
   'cards',
   'qr',
+  'qrpay',
+  'mb',
+  'dt',
   'mbank',
   'bakai',
   'optima',
   'simbank',
   'simba',
+  'declined',
+  'denied',
+  'rejected',
+  'failed',
+  'unsuccessful',
+  'transaction',
   'успешное',
   'успешный',
   'успешная',
@@ -289,6 +367,11 @@ const MERCHANT_TECH_WORDS = new Set([
   'торговая',
   'точка',
   'обслуживания',
+  'отклонено',
+  'отклонен',
+  'отклонена',
+  'отклонён',
+  'отменено',
   'в',
   'во',
   'на',
@@ -308,7 +391,7 @@ const MERCHANT_TECH_WORDS = new Set([
 ])
 
 const MERCHANT_REJECT_RE =
-  /(?<![\p{L}\p{N}])(?:баланс[а-я]*|остат[а-я]*|доступн[а-я]*|карт[а-я]*|счет[а-я]*|счёт[а-я]*|операци[а-я]*|транзакци[а-я]*|уведомлен[а-я]*|sms|push|otp|комисси[а-я]*|сумма|kgs|kgz|сом(?:ов|а)?|qr|card|mbank|bakai|optima|simbank|simba|top[-\s]?up|topup|cash[-\s]?in|cashin|purchase|payment|transfer|успешн[а-я]*)(?![\p{L}\p{N}])/iu
+  /(?<![\p{L}\p{N}])(?:баланс[а-я]*|остат[а-я]*|доступн[а-я]*|карт[а-я]*|счет[а-я]*|счёт[а-я]*|операци[а-я]*|транзакци[а-я]*|уведомлен[а-я]*|sms|push|otp|комисси[а-я]*|сумма|kgs|kgz|сом(?:ов|а)?|qr|qrpay|card|mbank|bakai|optima|simbank|simba|top[-\s]?up|topup|cash[-\s]?in|cashin|purchase|payment|transfer|успешн[а-я]*|отклон[а-я]*|declined|failed|rejected|недостаточно)(?![\p{L}\p{N}])/iu
 
 interface MoneyMatch {
   value: number
@@ -538,8 +621,8 @@ function isServiceTopUp(normalized: string): boolean {
 /**
  * Приоритет классификации:
  * 1. явный знак суммы или эмодзи;
- * 2. служебное «пополнение» (телефон, QR, оператор) — расход;
- * 3. строгие сигнатуры дохода;
+ * 2. служебное «пополнение» (телефон, QR-оплата, оператор) — расход;
+ * 3. явные сигнатуры дохода/пополнения;
  * 4. строгие сигнатуры расхода;
  * 5. fallback — расход.
  */
@@ -606,6 +689,18 @@ function cleanMerchantCandidate(
   text = text.replace(
     /(?<![\p{L}\p{N}])(?:назначение|описание|комментарий|мерчант|получатель|отправитель|кому|от\s+кого|merchant|description|comment|recipient|sender)(?![\p{L}\p{N}])\s*[:\-—–][\s\S]*$/iu,
     '',
+  )
+
+  // Маски карт и служебные платёжные ярлыки не должны попадать в мерчанта.
+  text = text.replace(/(?<!\d)\d{4}\s*[*•xX]{2,6}\s*\d{4}(?!\d)/gu, ' ')
+  text = text.replace(/(?<![\d*•xX])(?:\*{1,4}|•{1,4})\s*\d{4}(?!\d)/gu, ' ')
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:mb\s+)?qr\s+pay(?:\s+dt)?(?![\p{L}\p{N}])/giu,
+    ' ',
+  )
+  text = text.replace(
+    /(?<![\p{L}\p{N}])(?:отклонен[а-я]*|отклонён[а-я]*|отказ[а-я]*|declined|denied|rejected|failed|unsuccessful)(?![\p{L}\p{N}])/giu,
+    ' ',
   )
 
   text = text.replace(MONEY_SUFFIX_RE, ' ')
@@ -763,11 +858,18 @@ export function parseBankNotification(
     return null
   }
 
+  const declined = isDeclinedBankNotification(text)
+  const type = detectTransactionType(text, amount)
+  const cardMask = extractCardMask(text)
+
   return {
     bank: detectedBank,
-    type: detectTransactionType(text, amount),
+    type,
+    status: declined ? 'declined' : 'posted',
+    declined,
     amount: Math.abs(amount.value),
-    merchantName: extractMerchantName(text, amount, balance, detectedBank),
+    merchantName: declined ? null : extractMerchantName(text, amount, balance, detectedBank),
     balance: balance?.value ?? null,
+    cardMask,
   }
 }

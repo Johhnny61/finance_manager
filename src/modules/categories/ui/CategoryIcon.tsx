@@ -15,6 +15,7 @@ import {
   Home,
   Laptop,
   Layers,
+  PiggyBank,
   Plane,
   ShoppingBag,
   ShoppingCart,
@@ -53,6 +54,7 @@ const ICONS: Record<string, LucideIcon> = {
   gift: Gift,
   plane: Plane,
   sparkles: Sparkles,
+  'piggy-bank': PiggyBank,
 }
 
 export interface CategoryIconChoice {

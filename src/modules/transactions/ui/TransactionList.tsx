@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { RollingNumber } from '@/components/ui/RollingNumber'
 import type { Category } from '@/modules/categories'
 import { formatDayHeading, formatWeekday, toDateKey } from '@/shared/lib/formatters'
+import { countsInExpense } from '@/shared/lib/transactionRules'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
 import type { Transaction } from '../model/types'
 import { TransactionRow } from './TransactionRow'
@@ -76,7 +77,8 @@ function groupByDay(transactions: Transaction[]): TransactionDayGroup[] {
       key,
       items,
       expense: items.reduce(
-        (sum, transaction) => sum + (transaction.kind === 'expense' ? transaction.amount : 0),
+        (sum, transaction) =>
+          sum + (countsInExpense(transaction) ? transaction.amount : 0),
         0,
       ),
     }))

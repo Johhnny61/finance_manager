@@ -9,8 +9,9 @@ import {
 const BAKAI_STATIC_PAYLOAD =
   '00020101021132460011qr.bakai.kg010131016124207015655478813021233120008BAKAIAPP5204653853034175912Zhediger%20ZH.63040f12'
 
+// Сумма 10000 сом = 1 000 000 тыйынов: тег 54 идёт перед тегом 59.
 const BAKAI_AMOUNT_PREFIX =
-  '00020101021232460011qr.bakai.kg010131016124207015655478813021233120008BAKAIAPP5204653853034175912Zhediger%20ZH.5405100006304'
+  'https://app.mbank.kg/qr/#00020101021232460011qr.bakai.kg010131016124207015655478813021233120008BAKAIAPP520465385303417540710000005912Zhediger%20ZH.'
 
 function assertSameLink(actual: string, expected: string): void {
   assert.equal(actual.slice(0, -4), expected.slice(0, -4))
@@ -63,11 +64,11 @@ test('Bakai-префикс выбирается по topupBank, а TLV — по 
 
 test('MBANK: префикс app.mbank.kg/qr/# и пересчёт суммы с тегом 54', async () => {
   const link = await buildSavingsTopupPayload({ ...staticInput, amount: 10000 })
-  const expectedHead = `https://app.mbank.kg/qr/#${BAKAI_AMOUNT_PREFIX}`
-  assert.equal(link.slice(0, expectedHead.length), expectedHead)
-  const checksum = link.slice(-4)
-  assert.match(checksum, /^[0-9A-F]{4}$/)
-  assert.equal(checksum, '6504')
+  assert.equal(link.slice(0, BAKAI_AMOUNT_PREFIX.length), BAKAI_AMOUNT_PREFIX)
+  const checksumSuffix = link.slice(BAKAI_AMOUNT_PREFIX.length)
+  assert.match(checksumSuffix, /^6304[0-9A-F]{4}$/)
+  assert.equal(checksumSuffix, '63048912')
+  assert.ok(link.includes('54071000000'))
   assert.notEqual(link.slice(0, -4), `https://app.mbank.kg/qr/#${BAKAI_STATIC_PAYLOAD}`.slice(0, -4))
 
   const parsed = parseSavingsQrLink(link)

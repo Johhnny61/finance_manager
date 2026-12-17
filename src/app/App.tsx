@@ -24,6 +24,7 @@ import {
   LoginPage,
   ProfilePage,
   QrSplitPage,
+  SavingsGoalPage,
   SavingsPage,
 } from '@/pages'
 import { isSupabaseConfigured } from '@/shared/api/env'
@@ -128,6 +129,7 @@ function AppRoutes({ userId }: AppRoutesProps) {
           <Route path="/debts" element={<DebtsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
         </Route>
+        <Route path="/savings/:id" element={<SavingsGoalPage />} />
         <Route path="/digest/:id" element={<DigestPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

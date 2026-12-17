@@ -174,3 +174,80 @@ test('Технические слова не попадают в merchant_name',
     assert.equal(parsed.merchantName, null, raw)
   }
 })
+
+test('Отказ банка (RU): status declined, без мерчанта и без суммы в merchant_name', () => {
+  for (const raw of [
+    'MBANK\nОплата 320 KGS\nОтклонено: недостаточно средств\nКарта 4714***2633',
+    'Bakai Bank\nПлатёж 150 KGS не выполнен\nНедостаточно средств на карте *1871',
+    'Optima Bank\nОперация отклонена: 500 KGS\nМерчант: GLOBUS',
+    'Simbank\nПокупка 260 KGS\nОтклонён банком',
+  ]) {
+    const parsed = parseBankNotification(raw)
+    assert.ok(parsed, raw)
+    assert.equal(parsed.type, 'expense', raw)
+    assert.equal(parsed.status, 'declined', raw)
+    assert.equal(parsed.declined, true, raw)
+    assert.equal(parsed.merchantName, null, raw)
+  }
+})
+
+test('Отказ банка (EN): declined/denied/failed/insufficient funds', () => {
+  for (const raw of [
+    'MBANK\nPayment declined: 320 KGS\nCard 4714***2633',
+    'Bakai Bank\nTransaction failed: 150 KGS\nMerchant: GLOBUS',
+    'Optima Bank\nPayment denied 500 KGS',
+    'Simbank\nInsufficient funds for purchase 260 KGS',
+  ]) {
+    const parsed = parseBankNotification(raw)
+    assert.ok(parsed, raw)
+    assert.equal(parsed.status, 'declined', raw)
+    assert.equal(parsed.declined, true, raw)
+    assert.equal(parsed.merchantName, null, raw)
+  }
+})
+
+test('Маска карты: 4714***2633, *2633, **1234', () => {
+  const full = parseBankNotification('MBANK\nPurchase: 320 KGS\nCard: 4714***2633\nBalance: 1 234 KGS')
+  assert.ok(full)
+  assert.equal(full.cardMask, '4714***2633')
+  assert.equal(full.balance, 1234)
+
+  const short = parseBankNotification('Bakai Bank\nУспешный платеж: 100 KGS\nКарта *2633')
+  assert.ok(short)
+  assert.equal(short.cardMask, '*2633')
+
+  const doubleStar = parseBankNotification('Simbank\n💸 Оплата 250 KGS\nCard **1234')
+  assert.ok(doubleStar)
+  assert.equal(doubleStar.cardMask, '**1234')
+})
+
+test('«MB QR Pay dt» в тексте пополнения — доход, а не расход', () => {
+  const parsed = parseBankNotification(
+    'MBANK\nПополнение: +10 сом\nДоступно: 10.00 KGS\nMB QR Pay dt\n4714***2633',
+  )
+  assert.ok(parsed)
+  assert.equal(parsed.type, 'income')
+  assert.equal(parsed.amount, 10)
+  assert.equal(parsed.cardMask, '4714***2633')
+  assert.equal(parsed.balance, 10)
+})
+
+test('«MB QR Pay dt» без явного пополнения — расход', () => {
+  const parsed = parseBankNotification('MBANK\nMB QR Pay dt: 120 KGS\nCard 4714***2633')
+  assert.ok(parsed)
+  assert.equal(parsed.type, 'expense')
+  assert.equal(parsed.amount, 120)
+})
+
+test('Пуш пополнения копилки: +10 сом, Доступно 10.00 KGS, маска', () => {
+  const parsed = parseBankNotification(
+    'Bakai Bank\n+10 сом\nДоступно: 10.00 KGS\n4714***2633',
+  )
+  assert.ok(parsed)
+  assert.equal(parsed.bank, 'bakai')
+  assert.equal(parsed.type, 'income')
+  assert.equal(parsed.status, 'posted')
+  assert.equal(parsed.amount, 10)
+  assert.equal(parsed.balance, 10)
+  assert.equal(parsed.cardMask, '4714***2633')
+})

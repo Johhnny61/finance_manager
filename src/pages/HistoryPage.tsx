@@ -20,6 +20,7 @@ import {
   type TransactionFilter,
 } from '@/modules/transactions'
 import { cn } from '@/shared/lib/cn'
+import { countsInExpense, countsInIncome } from '@/shared/lib/transactionRules'
 import {
   formatPeriodRangeLabel,
   inMonth,
@@ -117,9 +118,9 @@ export function HistoryPage() {
     let income = 0
     let expense = 0
     for (const transaction of bankScopedTransactions) {
-      if (transaction.kind === 'income') {
+      if (countsInIncome(transaction)) {
         income += transaction.amount
-      } else {
+      } else if (countsInExpense(transaction)) {
         expense += transaction.amount
       }
     }

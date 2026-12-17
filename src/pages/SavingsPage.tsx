@@ -12,11 +12,13 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { RollingNumber } from '@/components/ui/RollingNumber'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { subscribeFinanceChanges } from '@/shared/api/financeEvents'
 import { cn } from '@/shared/lib/cn'
 import { formatDateLabel, formatKgsPlain } from '@/shared/lib/formatters'
+import { getCategoryIcon } from '@/modules/categories'
 import { BANK_SHORT_LABELS } from '@/shared/model/banks'
 import type { DbBankId, DbProfile, DbSavingsGoal } from '@/shared/model/database'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
@@ -32,11 +34,13 @@ import {
 
 function GoalCard({
   goal,
+  onOpen,
   onTopup,
   onWithdraw,
   onDelete,
 }: {
   goal: DbSavingsGoal
+  onOpen: (goal: DbSavingsGoal) => void
   onTopup: (goal: DbSavingsGoal) => void
   onWithdraw: (goal: DbSavingsGoal) => void
   onDelete: (goal: DbSavingsGoal) => void
@@ -45,9 +49,24 @@ function GoalCard({
   const progress = Math.min(100, Math.max(0, (goal.current_amount / target) * 100))
   const completed = goal.current_amount >= goal.target_amount
   const forecastKey = useMemo(() => forecastGoalDate(goal), [goal])
+  const GoalIcon = getCategoryIcon(goal.icon)
 
   return (
-    <article className="rounded-3xl bg-zinc-900 p-4">
+    <article
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(goal)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) {
+          return
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpen(goal)
+        }
+      }}
+      className="cursor-pointer rounded-3xl bg-zinc-900 p-4 transition-transform duration-150 active:scale-[0.99]"
+    >
       <div className="flex items-start gap-3">
         <span
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
@@ -56,7 +75,7 @@ function GoalCard({
             color: goal.color,
           }}
         >
-          <PiggyBank size={21} />
+          <GoalIcon size={21} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -85,7 +104,10 @@ function GoalCard({
         <button
           type="button"
           aria-label={`Удалить копилку ${goal.title}`}
-          onClick={() => onDelete(goal)}
+          onClick={(event) => {
+            event.stopPropagation()
+            onDelete(goal)
+          }}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-400 transition-transform duration-150 active:scale-[0.97]"
         >
           <Trash2 size={15} />
@@ -123,7 +145,10 @@ function GoalCard({
       <div className="mt-4 flex items-center gap-2">
         <button
           type="button"
-          onClick={() => onTopup(goal)}
+          onClick={(event) => {
+            event.stopPropagation()
+            onTopup(goal)
+          }}
           className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 px-4 text-[15px] font-semibold text-emerald-950 transition-transform duration-150 active:scale-[0.97]"
         >
           <Plus size={17} />
@@ -131,7 +156,10 @@ function GoalCard({
         </button>
         <button
           type="button"
-          onClick={() => onWithdraw(goal)}
+          onClick={(event) => {
+            event.stopPropagation()
+            onWithdraw(goal)
+          }}
           disabled={goal.current_amount <= 0}
           className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-zinc-800 px-4 text-[14px] font-semibold text-zinc-200 transition-transform duration-150 active:scale-[0.97] disabled:opacity-40"
         >
@@ -144,6 +172,7 @@ function GoalCard({
 }
 
 export function SavingsPage() {
+  const navigate = useNavigate()
   const [profile, setProfile] = useState<DbProfile | null>(null)
   const [goals, setGoals] = useState<DbSavingsGoal[]>([])
   const [loading, setLoading] = useState(true)
@@ -321,6 +350,7 @@ export function SavingsPage() {
               <GoalCard
                 key={goal.id}
                 goal={goal}
+                onOpen={(item) => navigate(`/savings/${item.id}`)}
                 onTopup={setTopupGoal}
                 onWithdraw={setWithdrawGoal}
                 onDelete={setDeleting}
@@ -348,6 +378,7 @@ export function SavingsPage() {
             setGoals((current) => [goal, ...current])
             void reload()
           }}
+          onUpdated={applyGoalUpdate}
         />
 
         <SavingsTopupSheet

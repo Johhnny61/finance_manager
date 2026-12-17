@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { calculateBurnRate, isBishkekSameMonth, type BurnRateResult } from '@/lib/burnRate'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { subscribeFinanceChanges } from '@/shared/api/financeEvents'
+import { countsInExpense } from '@/shared/lib/transactionRules'
 import type { DbCategoryBudget } from '@/shared/model/database'
 import { budgetService } from './budgetService'
 
@@ -49,7 +50,7 @@ export function useCategoryBudgets(): {
       const spentByCategoryId = new Map<string, number>()
 
       for (const row of transactions) {
-        if (row.kind !== 'expense' || !isBishkekSameMonth(row.occurred_at, now)) {
+        if (!countsInExpense(row) || !isBishkekSameMonth(row.occurred_at, now)) {
           continue
         }
         const rawName = (row.category_name ?? '').trim().toLowerCase()

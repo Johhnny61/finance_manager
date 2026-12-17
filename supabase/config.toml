@@ -20,3 +20,7 @@ verify_jwt = true
 # Воскресный дайджест: проверяет Authorization (CRON_SECRET или SUPABASE_SERVICE_ROLE_KEY) сам.
 [functions.weekly-digest]
 verify_jwt = false
+
+# Напоминания о пополнении копилки: проверяет Authorization (CRON_SECRET или SUPABASE_SERVICE_ROLE_KEY) сам.
+[functions.savings-reminders]
+verify_jwt = false

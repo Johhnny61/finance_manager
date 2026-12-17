@@ -1,6 +1,12 @@
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { inMonth, toDateKey } from '@/shared/lib/formatters'
+import {
+  countsInAvailableBalance,
+  countsInExpense,
+  countsInIncome,
+  isBankBalanceSnapshotCandidate,
+} from '@/shared/lib/transactionRules'
 import type { DbBankId, DbCategory, DbTransaction, MoneyKind } from '@/shared/model/database'
 import type { CategoryShare, MonthlySummary, PeriodSummary } from '../model/types'
 
@@ -26,6 +32,9 @@ function buildCategoryShares(
 
   for (const row of rows) {
     if (row.kind !== kind) {
+      continue
+    }
+    if (kind === 'income' ? !countsInIncome(row) : !countsInExpense(row)) {
       continue
     }
 
@@ -81,10 +90,10 @@ function toPeriodSummary(
 ): PeriodSummary {
   const periodRows = rows.filter((row) => isInLocalDayRange(row.occurred_at, from, to))
   const income = periodRows
-    .filter((row) => row.kind === 'income')
+    .filter((row) => countsInIncome(row))
     .reduce((sum, row) => sum + row.amount, 0)
   const expense = periodRows
-    .filter((row) => row.kind === 'expense')
+    .filter((row) => countsInExpense(row))
     .reduce((sum, row) => sum + row.amount, 0)
 
   return {
@@ -110,10 +119,10 @@ export const analyticsService = {
     const selectedMonthIndex = year * 12 + (month - 1)
     const monthRows = transactions.filter((row) => inMonth(row.occurred_at, year, month))
     const income = monthRows
-      .filter((row) => row.kind === 'income')
+      .filter((row) => countsInIncome(row))
       .reduce((sum, row) => sum + row.amount, 0)
     const expense = monthRows
-      .filter((row) => row.kind === 'expense')
+      .filter((row) => countsInExpense(row))
       .reduce((sum, row) => sum + row.amount, 0)
 
     // Накопительный баланс на конец выбранного месяца: начальный баланс
@@ -136,6 +145,9 @@ export const analyticsService = {
     for (const row of transactions) {
       const rowMonth = toMonthIndex(row.occurred_at)
       if (rowMonth === null || rowMonth > selectedMonthIndex) {
+        continue
+      }
+      if (!countsInAvailableBalance(row)) {
         continue
       }
       if (row.kind === 'income') {
@@ -188,6 +200,9 @@ export const analyticsService = {
     let totalIncome = 0
     let totalExpense = 0
     for (const row of scopedTransactions) {
+      if (!countsInAvailableBalance(row)) {
+        continue
+      }
       if (row.kind === 'income') {
         totalIncome += row.amount
       } else {
@@ -202,6 +217,7 @@ export const analyticsService = {
     if (selectedBank) {
       for (const row of scopedTransactions) {
         if (
+          !isBankBalanceSnapshotCandidate(row) ||
           typeof row.balance !== 'number' ||
           !Number.isFinite(row.balance)
         ) {
