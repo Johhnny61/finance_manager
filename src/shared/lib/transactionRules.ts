@@ -105,6 +105,10 @@ function isBalanceEligible(transaction: BalanceTransaction): boolean {
   )
 }
 
+function isBankIdentifier(bank?: string | null): bank is string {
+  return typeof bank === 'string' && bank.trim().length > 0
+}
+
 function isFiniteBalance(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
@@ -122,6 +126,18 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100
 }
 
+/** Есть ли хотя бы у одного банка (bank != null) снимок balance. */
+export function hasBankBalanceSnapshot(
+  transactions: readonly BalanceTransaction[],
+): boolean {
+  return transactions.some(
+    (transaction) =>
+      isBalanceEligible(transaction) &&
+      isBankIdentifier(transaction.bank) &&
+      isFiniteBalance(transaction.balance),
+  )
+}
+
 /**
  * Единый расчёт баланса банка: последний снимок balance + более поздние
  * операции без снимка. Если снимков нет — сумма операций банка.
@@ -130,10 +146,12 @@ export function computeLatestBankBalance(
   transactions: readonly BalanceTransaction[],
   bank?: string | null,
 ): number | null {
+  if (!isBankIdentifier(bank)) {
+    return null
+  }
   const eligible = transactions.filter(
     (transaction) =>
-      isBalanceEligible(transaction) &&
-      (!bank || transaction.bank === bank),
+      isBalanceEligible(transaction) && transaction.bank === bank,
   )
   if (eligible.length === 0) {
     return null
@@ -170,33 +188,41 @@ export function computeLatestBankBalance(
   return roundMoney(balance)
 }
 
-/** Общий баланс: сумма расчётов по каждому банку (и операциям без банка). */
+/**
+ * Баланс «ВСЕ БАНКИ»: при наличии хотя бы одного снимка у банка — строго
+ * сумма балансов всех банков (bank != null), без строк bank=null.
+ * Без снимков — fallback initial_balance + income - expense.
+ */
 export function computeTotalBalance(
   transactions: readonly BalanceTransaction[],
+  initialBalance = 0,
 ): number | null {
-  const groups = new Map<string | null, BalanceTransaction[]>()
-  for (const transaction of transactions) {
-    if (!isBalanceEligible(transaction)) {
-      continue
-    }
-    const key = transaction.bank ?? null
-    const group = groups.get(key)
-    if (group) {
-      group.push(transaction)
-    } else {
-      groups.set(key, [transaction])
-    }
-  }
-  if (groups.size === 0) {
-    return null
+  const eligible = transactions.filter(isBalanceEligible)
+  if (eligible.length === 0) {
+    return initialBalance === 0 ? null : roundMoney(initialBalance)
   }
 
-  let total = 0
-  for (const group of groups.values()) {
-    const value = computeLatestBankBalance(group)
-    if (value !== null) {
-      total += value
+  const banks = new Set<string>()
+  for (const transaction of eligible) {
+    if (isBankIdentifier(transaction.bank)) {
+      banks.add(transaction.bank)
     }
+  }
+
+  if (hasBankBalanceSnapshot(eligible)) {
+    let total = 0
+    for (const bank of banks) {
+      const value = computeLatestBankBalance(eligible, bank)
+      if (value !== null) {
+        total += value
+      }
+    }
+    return roundMoney(total)
+  }
+
+  let total = initialBalance
+  for (const transaction of eligible) {
+    total = applySignedAmount(total, transaction)
   }
   return roundMoney(total)
 }

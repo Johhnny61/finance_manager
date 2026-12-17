@@ -578,3 +578,223 @@ test('Единый расчёт баланса: fallback без snapshot и tie-
   assert.equal(computeLatestBankBalance(tieRows, 'mbank'), 800)
   assert.equal(computeClientLatestBankBalance(cast(tieRows), 'mbank'), 800)
 })
+
+test('Реальный срез: mbank 119.79 + bakai 0 без bank=null и exclude=true', () => {
+  const rows: Parameters<typeof computeClientLatestBankBalance>[0] = [
+    {
+      id: 'mbank-snapshot',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 119.79,
+      exclude_from_bank_balance: false,
+      occurred_at: '2026-12-17T15:14:57Z',
+      created_at: '2026-12-17T15:14:57Z',
+    },
+    {
+      id: 'mbank-earlier-null',
+      kind: 'income',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      exclude_from_bank_balance: false,
+      occurred_at: '2026-12-17T14:00:00Z',
+      created_at: '2026-12-17T14:00:00Z',
+    },
+    {
+      id: 'bakai-snapshot',
+      kind: 'expense',
+      amount: 1,
+      bank: 'bakai',
+      status: 'posted',
+      balance: 0,
+      exclude_from_bank_balance: false,
+      occurred_at: '2026-12-17T08:44:42Z',
+      created_at: '2026-12-17T08:44:42Z',
+    },
+    {
+      id: 'bakai-excluded',
+      kind: 'income',
+      amount: 20,
+      bank: 'bakai',
+      status: 'posted',
+      balance: 20,
+      exclude_from_bank_balance: true,
+      occurred_at: '2026-12-17T15:14:59Z',
+      created_at: '2026-12-17T15:14:59Z',
+    },
+    {
+      id: 'old-bank-null',
+      kind: 'expense',
+      amount: 18,
+      bank: null,
+      status: 'posted',
+      balance: null,
+      exclude_from_bank_balance: false,
+      occurred_at: '2026-12-16T10:00:00Z',
+      created_at: '2026-12-16T10:00:00Z',
+    },
+  ]
+
+  assert.equal(computeClientLatestBankBalance(rows, 'mbank'), 119.79)
+  assert.equal(computeClientLatestBankBalance(rows, 'bakai'), 0)
+  assert.equal(computeClientTotalBalance(rows), 119.79)
+  // При наличии снимка initial_balance не добавляется.
+  assert.equal(computeClientTotalBalance(rows, 500), 119.79)
+})
+
+test('Баланс: поздняя операция balance=null после snapshot, declined игнорируется', () => {
+  const rows: Parameters<typeof computeClientLatestBankBalance>[0] = [
+    {
+      id: 'snapshot',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 100,
+      occurred_at: '2026-12-17T10:00:00Z',
+      created_at: '2026-12-17T10:00:00Z',
+    },
+    {
+      id: 'late-expense-null',
+      kind: 'expense',
+      amount: 10.5,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+    {
+      id: 'late-income-null',
+      kind: 'income',
+      amount: 5.25,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T11:30:00Z',
+      created_at: '2026-12-17T11:30:00Z',
+    },
+    {
+      id: 'declined-balance',
+      kind: 'expense',
+      amount: 999,
+      bank: 'mbank',
+      status: 'declined',
+      balance: 1,
+      occurred_at: '2026-12-17T12:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+    {
+      id: 'declined-null',
+      kind: 'expense',
+      amount: 50,
+      bank: 'mbank',
+      status: 'declined',
+      balance: null,
+      occurred_at: '2026-12-17T12:30:00Z',
+      created_at: '2026-12-17T12:30:00Z',
+    },
+    {
+      id: 'excluded-null',
+      kind: 'expense',
+      amount: 70,
+      bank: 'mbank',
+      status: 'posted',
+      exclude_from_bank_balance: true,
+      balance: null,
+      occurred_at: '2026-12-17T12:40:00Z',
+      created_at: '2026-12-17T12:40:00Z',
+    },
+  ]
+
+  assert.equal(computeClientLatestBankBalance(rows, 'mbank'), 94.75)
+  assert.equal(computeClientTotalBalance(rows), 94.75)
+})
+
+test('Баланс: out-of-order occurred_at не ломает выбор snapshot и поздних null', () => {
+  const rows: Parameters<typeof computeClientLatestBankBalance>[0] = [
+    {
+      id: 'newer-null',
+      kind: 'expense',
+      amount: 25,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T13:00:00Z',
+      created_at: '2026-12-17T13:00:00Z',
+    },
+    {
+      id: 'older-snapshot',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 500,
+      occurred_at: '2026-12-17T10:00:00Z',
+      created_at: '2026-12-17T10:00:00Z',
+    },
+    {
+      id: 'latest-snapshot',
+      kind: 'expense',
+      amount: 10,
+      bank: 'mbank',
+      status: 'posted',
+      balance: 200,
+      occurred_at: '2026-12-17T12:00:00Z',
+      created_at: '2026-12-17T12:00:00Z',
+    },
+    {
+      id: 'null-before-latest-snapshot',
+      kind: 'income',
+      amount: 999,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+  ]
+
+  assert.equal(computeClientLatestBankBalance(rows, 'mbank'), 175)
+  assert.equal(computeClientTotalBalance(rows), 175)
+})
+
+test('Fallback ВСЕ БАНКИ без snapshot: initial_balance + income - expense', () => {
+  const rows: Parameters<typeof computeClientLatestBankBalance>[0] = [
+    {
+      id: 'income-null',
+      kind: 'income',
+      amount: 100,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T10:00:00Z',
+      created_at: '2026-12-17T10:00:00Z',
+    },
+    {
+      id: 'expense-null',
+      kind: 'expense',
+      amount: 30,
+      bank: 'mbank',
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-17T11:00:00Z',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+    {
+      id: 'old-null',
+      kind: 'expense',
+      amount: 18,
+      bank: null,
+      status: 'posted',
+      balance: null,
+      occurred_at: '2026-12-16T10:00:00Z',
+      created_at: '2026-12-16T10:00:00Z',
+    },
+  ]
+
+  assert.equal(computeClientTotalBalance(rows, 50), 102)
+})

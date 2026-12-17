@@ -160,6 +160,7 @@ export function HomePage() {
   const [drilldown, setDrilldown] = useState<Drilldown | null>(null)
   const [drilldownOpen, setDrilldownOpen] = useState(false)
   const [bankFilter, setBankFilter] = useState<DbBankId | 'all'>('all')
+  const [initialBalance, setInitialBalance] = useState(0)
   const trackedBanks = useTrackedBanks()
 
   const range = useMemo<PeriodRange>(() => {
@@ -193,7 +194,10 @@ export function HomePage() {
     () => buildBankOptions(trackedBanks, transactions),
     [trackedBanks, transactions],
   )
-  const balance = useMemo(() => computeTotalBalance(transactions), [transactions])
+  const balance = useMemo(
+    () => computeTotalBalance(transactions, initialBalance),
+    [initialBalance, transactions],
+  )
   const activeBankFilter: DbBankId | 'all' =
     bankFilter !== 'all' && !bankOptions.includes(bankFilter)
       ? 'all'
@@ -350,6 +354,8 @@ export function HomePage() {
         if (!active) {
           return
         }
+
+        setInitialBalance(profile?.initial_balance ?? 0)
 
         const needsInitialBalance =
           profile !== null && !profile.initial_balance_set && rows.length === 0

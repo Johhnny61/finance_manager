@@ -152,9 +152,10 @@ export const analyticsService = {
     bank?: DbBankId | 'all'
   }): Promise<PeriodSummary> {
     const adapter = getFinanceAdapter()
-    const [transactions, categories] = await Promise.all([
+    const [transactions, categories, profile] = await Promise.all([
       adapter.listTransactions(),
       adapter.listCategories(),
+      adapter.getProfile().catch(() => null),
     ])
 
     const normalizedFrom = from <= to ? from : to
@@ -170,9 +171,10 @@ export const analyticsService = {
       normalizedTo,
     )
 
+    // Баланс считается по полному списку операций, вне фильтра периода.
     const balance = selectedBank
       ? (computeLatestBankBalance(transactions, selectedBank) ?? 0)
-      : (computeTotalBalance(transactions) ?? 0)
+      : (computeTotalBalance(transactions, profile?.initial_balance ?? 0) ?? 0)
 
     return {
       ...summary,
