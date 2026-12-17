@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --experimental-strip-types --test src/lib/elqr.test.ts src/lib/burnRate.test.ts",
     "test:parser": "node --experimental-strip-types --test supabase/functions/_shared/bankNotification.test.ts",
     "preview": "vite preview"
   },

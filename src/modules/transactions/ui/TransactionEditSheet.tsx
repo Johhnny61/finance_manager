@@ -2,13 +2,18 @@ import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { RollingNumber } from '@/components/ui/RollingNumber'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
+import { debtService, suggestDebtPersonName } from '@/modules/debts'
 import { notificationService } from '@/modules/notifications'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
+import { Toggle } from '@/shared/ui/Toggle'
+import type { DebtDirection } from '@/shared/model/database'
 import type { Transaction, TransactionKind } from '../model/types'
 import { saveCategoryRule } from '../api/categoryRules'
 import { transactionService } from '../api/transactionService'
+
+const UNREVIEWED_CATEGORY_NAMES = new Set(['не разобрано', 'без категории'])
 
 interface TransactionEditSheetProps {
   transaction: Transaction | null
@@ -66,11 +71,17 @@ export function TransactionEditSheet({
   const [comment, setComment] = useState('')
   const [saving, setSaving] = useState(false)
   const [newCategoryOpen, setNewCategoryOpen] = useState(false)
+  const [debtEnabled, setDebtEnabled] = useState(false)
+  const [debtDirection, setDebtDirection] = useState<DebtDirection>('owed_to_me')
+  const [debtPersonName, setDebtPersonName] = useState('')
+  const [existingDebtId, setExistingDebtId] = useState<string | null>(null)
+  const [error, setError] = useState('')
   const noteInputRef = useRef<HTMLInputElement | null>(null)
   const categorySectionRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     setNewCategoryOpen(false)
+    setError('')
     if (!transaction) {
       return
     }
@@ -78,6 +89,30 @@ export function TransactionEditSheet({
     setKind(transaction.kind)
     setCategoryId(transaction.category_id ?? null)
     setComment(initialComment(transaction))
+    setDebtEnabled(false)
+    setDebtDirection('owed_to_me')
+    setDebtPersonName(suggestDebtPersonName(transaction.merchant_name))
+    setExistingDebtId(null)
+
+    let cancelled = false
+    void debtService
+      .findByTransaction(transaction.id)
+      .then((debt) => {
+        if (cancelled || !debt) {
+          return
+        }
+        setExistingDebtId(debt.id)
+        setDebtEnabled(true)
+        setDebtDirection(debt.direction)
+        setDebtPersonName(
+          debt.person_name || suggestDebtPersonName(transaction.merchant_name),
+        )
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
   }, [transaction])
 
   useEffect(() => {
@@ -87,15 +122,6 @@ export function TransactionEditSheet({
   }, [categories, categoryId])
 
   const activeId = transaction?.id ?? null
-
-  useEffect(() => {
-    if (!activeId) {
-      return
-    }
-    void notificationService
-      .markReadByTransaction(activeId)
-      .catch(() => undefined)
-  }, [activeId])
 
   useEffect(() => {
     if (!activeId || !focusField) {
@@ -160,32 +186,72 @@ export function TransactionEditSheet({
     if (!transaction) {
       return
     }
-    setSaving(true)
-    try {
-      const selectedCategory = categoryId
-        ? categories.find((item) => item.id === categoryId)
+    const kindChanged = kind !== transaction.kind
+    const selectedCategory = categoryId
+      ? categories.find((item) => item.id === categoryId)
+      : !kindChanged && active.category_name
+        ? categories.find(
+            (item) =>
+              item.name.trim().toLowerCase() ===
+              (active.category_name ?? '').trim().toLowerCase(),
+          )
         : undefined
-      const nextCategoryId = selectedCategory?.id ?? null
-      const kindChanged = kind !== transaction.kind
+    const nextCategoryId = selectedCategory?.id ?? null
+    const nextCategoryName =
+      selectedCategory?.name ??
+      (kindChanged ? 'Прочее' : (active.category_name ?? 'Прочее'))
+    const hasRealCategory =
+      Boolean(selectedCategory) &&
+      !UNREVIEWED_CATEGORY_NAMES.has(selectedCategory!.name.trim().toLowerCase())
+
+    if (debtEnabled && !debtPersonName.trim()) {
+      setError('Укажите имя человека, с которым расчёт')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    try {
       await transactionService.update(transaction.id, {
         kind,
         category_id: nextCategoryId,
-        category_name:
-          selectedCategory?.name ??
-          (kindChanged ? 'Прочее' : (transaction.category_name ?? 'Прочее')),
+        category_name: nextCategoryName,
         comment,
-        is_reviewed: true,
+        is_reviewed: hasRealCategory,
         ai_suggested_category: false,
       })
 
-      void notificationService
-        .markReadByTransaction(transaction.id)
-        .catch(() => undefined)
+      try {
+        if (debtEnabled) {
+          await debtService.createFromTransaction(transaction.id, {
+            person_name: debtPersonName.trim(),
+            amount: Math.abs(transaction.amount),
+            direction: debtDirection,
+            note: comment.trim(),
+          })
+        } else if (existingDebtId) {
+          await debtService.remove(existingDebtId)
+          setExistingDebtId(null)
+        }
+      } catch (debtError) {
+        setError(
+          debtError instanceof Error ? debtError.message : 'Не удалось сохранить долг',
+        )
+        return
+      }
+
+      if (hasRealCategory) {
+        // Уведомление операции закрываем только после успешного сохранения
+        // с реальной категорией.
+        await notificationService
+          .markReadByTransaction(transaction.id)
+          .catch(() => undefined)
+      }
 
       const categoryChanged = nextCategoryId !== (transaction.category_id ?? null)
       const commentChanged = comment.trim() !== (transaction.comment ?? '').trim()
       const shouldLearn =
-        nextCategoryId &&
+        hasRealCategory &&
         comment.trim() &&
         (categoryChanged ||
           commentChanged ||
@@ -200,6 +266,8 @@ export function TransactionEditSheet({
       }
 
       onClose()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось сохранить операцию')
     } finally {
       setSaving(false)
     }
@@ -272,6 +340,49 @@ export function TransactionEditSheet({
           />
         </div>
 
+        <div className="mt-4 rounded-2xl bg-zinc-900/80 p-3.5 ring-1 ring-white/5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-zinc-300">
+                Это в долг / скинулись
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">
+                Учтём в «Долгах и расчётах»
+              </p>
+            </div>
+            <Toggle
+              checked={debtEnabled}
+              onChange={setDebtEnabled}
+              ariaLabel="Это в долг / скинулись"
+            />
+          </div>
+          {debtEnabled ? (
+            <div className="mt-3">
+              <SegmentedControl
+                compact
+                value={debtDirection}
+                options={[
+                  { value: 'owed_to_me', label: 'Мне должны' },
+                  { value: 'i_owe', label: 'Я должен' },
+                ]}
+                onChange={setDebtDirection}
+              />
+              <label className="mt-3 block">
+                <span className="mb-1.5 block text-[12px] font-medium text-zinc-500">
+                  Имя человека
+                </span>
+                <input
+                  value={debtPersonName}
+                  onChange={(event) => setDebtPersonName(event.target.value)}
+                  placeholder="Например, Азамат"
+                  maxLength={60}
+                  className="h-11 w-full rounded-2xl bg-zinc-800 px-3.5 text-[16px] text-white outline-none placeholder:text-zinc-600"
+                />
+              </label>
+            </div>
+          ) : null}
+        </div>
+
         <label className="mt-4 block">
           <span className="mb-2 block text-[13px] font-medium text-zinc-500">Что это?</span>
           <input
@@ -294,9 +405,18 @@ export function TransactionEditSheet({
           </details>
         ) : null}
 
+        {error ? (
+          <p
+            role="alert"
+            className="mt-4 rounded-2xl bg-red-500/10 px-4 py-3 text-[13px] text-red-400"
+          >
+            {error}
+          </p>
+        ) : null}
+
         <div className="mt-5 space-y-2">
           <Button onClick={() => void save()} disabled={saving}>
-            Сохранить
+            {saving ? 'Сохраняем…' : 'Сохранить'}
           </Button>
           <Button variant="danger" onClick={() => void remove()} disabled={saving}>
             Удалить

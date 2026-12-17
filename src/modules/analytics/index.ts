@@ -2,6 +2,7 @@ export { analyticsService } from './api/analyticsService'
 export { useMonthlySummary } from './api/useMonthlySummary'
 export { usePeriodSummary } from './api/usePeriodSummary'
 export type {
+  CategoryBudgetHint,
   CategoryExpenseShare,
   CategoryShare,
   MonthlySummary,

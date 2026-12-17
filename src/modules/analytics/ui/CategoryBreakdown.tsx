@@ -10,8 +10,9 @@ import { RollingNumber } from '@/components/ui/RollingNumber'
 import { CategoryIcon } from '@/modules/categories'
 import { categoryIdentityKey } from '@/shared/lib/categoryIdentity'
 import { cn } from '@/shared/lib/cn'
+import { formatDateLabel, formatKgsPlain } from '@/shared/lib/formatters'
 import { SkeletonBlock, SkeletonText } from '@/shared/ui/Skeleton'
-import type { CategoryShare } from '../model/types'
+import type { CategoryBudgetHint, CategoryShare } from '../model/types'
 
 const DONUT_SIZE = 144
 const DONUT_STROKE = 14
@@ -26,6 +27,8 @@ interface CategoryBreakdownProps {
   title?: string
   periodLabel?: string
   emptyMessage?: string
+  /** Подсказки по месячным лимитам категорий (ключ — categoryIdentityKey). */
+  budgetHints?: ReadonlyMap<string, CategoryBudgetHint>
 }
 
 function shareCategoryKey(item: CategoryShare): string {
@@ -76,6 +79,7 @@ export function CategoryBreakdown({
   title = 'Расходы по категориям',
   periodLabel,
   emptyMessage = 'Расходов за выбранный период нет',
+  budgetHints,
 }: CategoryBreakdownProps) {
   const positiveItems = useMemo(() => items.filter((item) => item.amount > 0), [items])
 
@@ -125,6 +129,7 @@ export function CategoryBreakdown({
           <div className="mt-4 space-y-1">
             {positiveItems.map((item) => {
               const interactive = Boolean(onSelectCategory) && item.amount > 0
+              const budgetHint = budgetHints?.get(shareCategoryKey(item))
               return (
                 <button
                   key={shareCategoryKey(item)}
@@ -134,6 +139,10 @@ export function CategoryBreakdown({
                   className={cn(
                     'flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left',
                     interactive && 'transition-transform duration-150 active:scale-[0.97]',
+                    budgetHint?.willExhaust &&
+                      (budgetHint.level === 'danger'
+                        ? 'bg-red-500/8 ring-1 ring-red-500/25'
+                        : 'bg-amber-400/8 ring-1 ring-amber-400/25'),
                   )}
                 >
                   <CategoryIcon
@@ -176,6 +185,29 @@ export function CategoryBreakdown({
                         />
                       </span>
                     </span>
+                    {budgetHint ? (
+                      <span className="mt-1.5 block text-[11px] leading-snug text-zinc-500">
+                        Лимит {formatKgsPlain(budgetHint.monthly_limit)} · потрачено{' '}
+                        {formatKgsPlain(budgetHint.spent)}
+                        {budgetHint.willExhaust ? (
+                          <span
+                            className={cn(
+                              'mt-0.5 block font-medium',
+                              budgetHint.level === 'danger'
+                                ? 'text-red-400'
+                                : 'text-amber-300',
+                            )}
+                          >
+                            {budgetHint.exhaustionDate
+                              ? `Бюджет кончится ~${formatDateLabel(budgetHint.exhaustionDate)}`
+                              : 'Бюджет уже исчерпан'}
+                            {budgetHint.shortfallDays > 0
+                              ? ` — не хватит ${budgetHint.shortfallDays} дн. до конца месяца`
+                              : ''}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </span>
                   {interactive ? <ChevronRight size={15} className="shrink-0 text-zinc-600" /> : null}
                 </button>

@@ -10,6 +10,7 @@ import type { MoneyKind } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
+import { budgetService } from '../api/budgetService'
 import { categoryService } from '../api/categoryService'
 import type { Category } from '../model/types'
 import { CATEGORY_ICON_CHOICES, getCategoryIcon } from './CategoryIcon'
@@ -55,6 +56,7 @@ export function CategoryFormSheet({
   const [formKind, setFormKind] = useState<MoneyKind>(kind)
   const [icon, setIcon] = useState('tag')
   const [color, setColor] = useState<string>('#3b82f6')
+  const [budgetInput, setBudgetInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -68,13 +70,39 @@ export function CategoryFormSheet({
     )
     setIcon(category?.icon ?? 'tag')
     setColor(category?.color ?? '#3b82f6')
+    setBudgetInput('')
     setError('')
     setSaving(false)
+
+    if (!category) {
+      return
+    }
+    let cancelled = false
+    void budgetService
+      .getByCategory(category.id)
+      .then((budget) => {
+        if (!cancelled && budget) {
+          setBudgetInput(String(budget.monthly_limit))
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
   }, [category, kind, open])
 
   const save = async () => {
     const trimmed = name.trim()
     if (!trimmed || saving) {
+      return
+    }
+
+    const budgetTrimmed = budgetInput.trim()
+    const budgetValue = budgetTrimmed
+      ? Number(budgetTrimmed.replace(/\s/g, '').replace(',', '.'))
+      : null
+    if (budgetTrimmed && (budgetValue === null || !Number.isFinite(budgetValue) || budgetValue <= 0)) {
+      setError('Месячный бюджет должен быть больше 0')
       return
     }
 
@@ -93,6 +121,16 @@ export function CategoryFormSheet({
             color,
             kind: formKind,
           })
+      if (category) {
+        if (category.id !== saved.id) {
+          await budgetService.remove(category.id).catch(() => undefined)
+        }
+        if (budgetValue !== null) {
+          await budgetService.upsert(saved.id, budgetValue)
+        } else {
+          await budgetService.remove(saved.id)
+        }
+      }
       onSaved(saved)
       onClose()
     } catch (caught) {
@@ -153,6 +191,25 @@ export function CategoryFormSheet({
             className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
           />
         </label>
+
+        {editing ? (
+          <label className="mt-4 block">
+            <span className="mb-2 block text-[13px] font-medium text-zinc-500">
+              Месячный бюджет (сом)
+            </span>
+            <input
+              inputMode="decimal"
+              value={budgetInput}
+              onChange={(event) => setBudgetInput(event.target.value)}
+              placeholder="Например, 15000 — можно оставить пустым"
+              className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] tabular-nums text-white outline-none placeholder:text-zinc-600"
+            />
+            <span className="mt-1.5 block px-1 text-[11px] leading-snug text-zinc-500">
+              При текущем темпе расходов приложение предупредит, если бюджет кончится
+              раньше конца месяца.
+            </span>
+          </label>
+        ) : null}
 
         <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Иконка</p>
         <div className="grid grid-cols-8 gap-1.5 rounded-2xl bg-black/25 p-2.5">

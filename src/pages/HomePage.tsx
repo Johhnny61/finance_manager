@@ -4,7 +4,14 @@
  *   интерактивный разбор расходов по категориям и лента последних операций.
  */
 
-import { ArrowDownLeft, ArrowUpRight, CalendarDays, ChevronRight } from 'lucide-react'
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  CalendarDays,
+  ChevronRight,
+  Coins,
+  HandCoins,
+} from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -12,11 +19,13 @@ import {
   CategoryBreakdownSkeleton,
   PeriodTransactionsSheet,
   usePeriodSummary,
+  type CategoryBudgetHint,
   type CategoryShare,
 } from '@/modules/analytics'
 import {
   CategoriesSheet,
   useCategories,
+  useCategoryBudgets,
   type Category,
 } from '@/modules/categories'
 import { BalanceSheet } from '@/modules/profile'
@@ -32,11 +41,13 @@ import {
   type Transaction,
 } from '@/modules/transactions'
 import { RollingNumber } from '@/components/ui/RollingNumber'
+import { calculateDailyAllowance } from '@/lib/burnRate'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { cn } from '@/shared/lib/cn'
 import {
+  formatKgsPlain,
   formatPeriodRangeLabel,
   shiftDateKey,
   toDateKey,
@@ -72,6 +83,19 @@ const PERIOD_OPTIONS: ReadonlyArray<{ value: PeriodMode; label: string }> = [
 
 function categoryShareKey(item: CategoryShare): string {
   return categoryIdentityKey(item.category_id, item.category_name)
+}
+
+const UNREVIEWED_CATEGORY_NAMES = new Set(['не разобрано', 'без категории'])
+
+function isUnreviewedTransaction(transaction: Transaction): boolean {
+  if (transaction.is_reviewed === false) {
+    return true
+  }
+  const name = (transaction.category_name ?? '').trim().toLowerCase()
+  if (UNREVIEWED_CATEGORY_NAMES.has(name)) {
+    return true
+  }
+  return !transaction.category_id && !name
 }
 
 function transactionCategoryKey(
@@ -141,6 +165,7 @@ export function HomePage() {
   }, [customFrom, customTo, monthStartKey, periodMode, todayKey, weekStartKey])
 
   const { categories, addCategory } = useCategories()
+  const { byCategoryId: categoryBudgets } = useCategoryBudgets()
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
@@ -169,12 +194,61 @@ export function HomePage() {
     range.to,
     activeBankFilter,
   )
+  const budgetHints = useMemo(() => {
+    const hints = new Map<string, CategoryBudgetHint>()
+    if (!summary) {
+      return hints
+    }
+    for (const item of summary.byCategory) {
+      const resolvedId =
+        item.category_id ??
+        categoryByName.get((item.category_name ?? '').trim().toLowerCase())?.id ??
+        ''
+      const state = resolvedId ? categoryBudgets.get(resolvedId) : undefined
+      if (!state) {
+        continue
+      }
+      hints.set(categoryShareKey(item), {
+        monthly_limit: state.budget.monthly_limit,
+        spent: state.spent,
+        willExhaust: state.burnRate.willExhaust,
+        level: state.burnRate.level,
+        exhaustionDate: state.burnRate.exhaustionDate,
+        shortfallDays: state.burnRate.shortfallDays,
+      })
+    }
+    return hints
+  }, [categoryBudgets, categoryByName, summary])
+  const dailyAllowance = useMemo(
+    () => calculateDailyAllowance({ balance: balance ?? 0, plannedPayments: 0 }),
+    [balance],
+  )
   const remote = isSupabaseConfigured()
   const demo = !remote
 
   const reviewTxId = searchParams.get('review_tx')
   const txId = searchParams.get('tx')
   const focusParam = searchParams.get('focus')
+  const reviewNext = searchParams.get('review_next') === '1'
+
+  useEffect(() => {
+    if (!reviewNext || transactionsLoading) {
+      return
+    }
+    const nextUnreviewed = transactions.find(isUnreviewedTransaction)
+    if (nextUnreviewed) {
+      setReviewFocus('category')
+      setSelected(nextUnreviewed)
+    }
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('review_next')
+        return next
+      },
+      { replace: true },
+    )
+  }, [reviewNext, setSearchParams, transactions, transactionsLoading])
 
   useEffect(() => {
     const targetId = txId ?? reviewTxId
@@ -467,6 +541,24 @@ export function HomePage() {
           </div>
           <BalanceEyeButton hidden={hidden} onToggle={toggle} />
         </div>
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/5 pt-3">
+          <span className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-500">
+            <Coins size={13} />
+            Можно тратить сегодня
+          </span>
+          {balance === null && summaryLoading ? (
+            <SkeletonText sample="9 999 сом" />
+          ) : (
+            <span
+              className={cn(
+                'text-[14px] font-semibold tabular-nums text-zinc-200',
+                balanceMaskClass(hidden),
+              )}
+            >
+              {formatKgsPlain(Math.max(0, dailyAllowance.dailyAllowance))}
+            </span>
+          )}
+        </div>
       </section>
 
       {bankOptions.length > 0 ? (
@@ -479,6 +571,24 @@ export function HomePage() {
           onSelect={handleBankSelect}
         />
       ) : null}
+
+      <Link
+        to="/debts"
+        className="mt-3 flex items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-3.5 transition-transform duration-150 active:scale-[0.98]"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300">
+          <HandCoins size={19} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold text-zinc-100">
+            Долги и расчёты
+          </span>
+          <span className="mt-0.5 block text-[11px] text-zinc-500">
+            Кто кому должен и возвраты
+          </span>
+        </span>
+        <ChevronRight size={16} className="shrink-0 text-zinc-600" />
+      </Link>
 
       <section className="mt-5">
         <SegmentedControl
@@ -584,6 +694,7 @@ export function HomePage() {
               onSelectCategory={openCategory}
               onManage={() => setCategoriesOpen(true)}
               periodLabel={formatPeriodRangeLabel(range.from, range.to)}
+              budgetHints={budgetHints}
             />
           </FadeIn>
         ) : (

@@ -132,6 +132,7 @@ function mapTrackedBanks(value: unknown): DbBankId[] {
 
 function mapProfileRow(row: Record<string, unknown>): DbProfile {
   const telegramId = row.telegram_id
+  const telegramChatId = row.telegram_chat_id
   const balanceRaw = row.initial_balance
   const parsedBalance =
     typeof balanceRaw === 'number' ? balanceRaw : Number(balanceRaw ?? 0)
@@ -142,6 +143,8 @@ function mapProfileRow(row: Record<string, unknown>): DbProfile {
   return {
     id: String(row.id),
     telegram_id: telegramId === null || telegramId === undefined ? null : Number(telegramId),
+    telegram_chat_id:
+      telegramChatId === null || telegramChatId === undefined ? null : Number(telegramChatId),
     username: typeof row.username === 'string' ? row.username : null,
     first_name: typeof row.first_name === 'string' ? row.first_name : null,
     avatar_url: typeof row.avatar_url === 'string' ? row.avatar_url : null,

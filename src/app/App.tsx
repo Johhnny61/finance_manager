@@ -16,7 +16,16 @@ import {
 } from 'react-router-dom'
 import { AppLockGuard } from '@/modules/lock'
 import { OnboardingWizard } from '@/modules/onboarding'
-import { HistoryPage, HomePage, LoginPage, ProfilePage, QrSplitPage, SavingsPage } from '@/pages'
+import {
+  DebtsPage,
+  DigestPage,
+  HistoryPage,
+  HomePage,
+  LoginPage,
+  ProfilePage,
+  QrSplitPage,
+  SavingsPage,
+} from '@/pages'
 import { isSupabaseConfigured } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
@@ -116,8 +125,10 @@ function AppRoutes({ userId }: AppRoutesProps) {
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/qr" element={<QrSplitPage />} />
           <Route path="/savings" element={<SavingsPage />} />
+          <Route path="/debts" element={<DebtsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
         </Route>
+        <Route path="/digest/:id" element={<DigestPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

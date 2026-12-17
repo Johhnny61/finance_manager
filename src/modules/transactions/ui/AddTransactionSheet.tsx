@@ -1,11 +1,15 @@
 import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
+import { isUncategorizedCategoryName } from '@/shared/lib/categoryIdentity'
+import { debtService, suggestDebtPersonName } from '@/modules/debts'
 import { fromDatetimeLocalValue, toDatetimeLocalValue } from '@/shared/lib/formatters'
+import type { DebtDirection } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
+import { Toggle } from '@/shared/ui/Toggle'
 import type { TransactionKind } from '../model/types'
 import {
   findMatchingRule,
@@ -37,6 +41,10 @@ export function AddTransactionSheet({
   const [newCategoryOpen, setNewCategoryOpen] = useState(false)
   const [rules, setRules] = useState<CategoryRule[]>([])
   const [autoCategoryId, setAutoCategoryId] = useState<string | null>(null)
+  const [debtEnabled, setDebtEnabled] = useState(false)
+  const [debtDirection, setDebtDirection] = useState<DebtDirection>('owed_to_me')
+  const [debtPersonName, setDebtPersonName] = useState('')
+  const [error, setError] = useState('')
   const manualCategoryRef = useRef(false)
 
   useEffect(() => {
@@ -50,6 +58,10 @@ export function AddTransactionSheet({
     setOccurredAt(toDatetimeLocalValue(new Date().toISOString()))
     setNewCategoryOpen(false)
     setAutoCategoryId(null)
+    setDebtEnabled(false)
+    setDebtDirection('owed_to_me')
+    setDebtPersonName('')
+    setError('')
     manualCategoryRef.current = false
   }, [open])
 
@@ -132,31 +144,54 @@ export function AddTransactionSheet({
     if (!Number.isFinite(parsed) || parsed <= 0) {
       return
     }
+    if (debtEnabled && !debtPersonName.trim()) {
+      setError('Укажите имя человека, с которым расчёт')
+      return
+    }
 
     setSaving(true)
+    setError('')
     try {
       const selectedCategory = categoryId
         ? categories.find((item) => item.id === categoryId)
         : undefined
       const nextCategoryId = selectedCategory?.id ?? null
-      await transactionService.create({
+      const hasRealCategory =
+        Boolean(selectedCategory) &&
+        !isUncategorizedCategoryName(selectedCategory!.name)
+      const created = await transactionService.create({
         amount: parsed,
         kind,
         category_id: nextCategoryId,
         category_name: selectedCategory?.name ?? 'Прочее',
         comment,
         occurred_at: fromDatetimeLocalValue(occurredAt),
-        is_reviewed: nextCategoryId !== null,
+        is_reviewed: hasRealCategory,
       })
 
+      if (debtEnabled) {
+        const suggestion = suggestDebtPersonName(comment)
+        await debtService.create({
+          person_name: debtPersonName.trim() || suggestion,
+          amount: parsed,
+          direction: debtDirection,
+          transaction_id: created.id,
+          note: comment.trim(),
+        })
+      }
+
       // Запоминаем связку комментарий → категория для будущего автоподбора.
-      await saveCategoryRule({
-        kind,
-        comment,
-        categoryId: nextCategoryId,
-      }).catch(() => undefined)
+      if (hasRealCategory) {
+        await saveCategoryRule({
+          kind,
+          comment,
+          categoryId: nextCategoryId,
+        }).catch(() => undefined)
+      }
 
       onClose()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось сохранить операцию')
     } finally {
       setSaving(false)
     }
@@ -210,6 +245,48 @@ export function AddTransactionSheet({
             />
           </span>
         </label>
+        <div className="mt-4 rounded-2xl bg-zinc-900/80 p-3.5 ring-1 ring-white/5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-zinc-300">
+                Это в долг / скинулись
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">
+                Учтём в «Долгах и расчётах»
+              </p>
+            </div>
+            <Toggle
+              checked={debtEnabled}
+              onChange={setDebtEnabled}
+              ariaLabel="Это в долг / скинулись"
+            />
+          </div>
+          {debtEnabled ? (
+            <div className="mt-3">
+              <SegmentedControl
+                compact
+                value={debtDirection}
+                options={[
+                  { value: 'owed_to_me', label: 'Мне должны' },
+                  { value: 'i_owe', label: 'Я должен' },
+                ]}
+                onChange={setDebtDirection}
+              />
+              <label className="mt-3 block">
+                <span className="mb-1.5 block text-[12px] font-medium text-zinc-500">
+                  Имя человека
+                </span>
+                <input
+                  value={debtPersonName}
+                  onChange={(event) => setDebtPersonName(event.target.value)}
+                  placeholder="Например, Азамат"
+                  maxLength={60}
+                  className="h-11 w-full rounded-2xl bg-zinc-800 px-3.5 text-[16px] text-white outline-none placeholder:text-zinc-600"
+                />
+              </label>
+            </div>
+          ) : null}
+        </div>
         <label className="mt-4 block">
           <span className="mb-2 block text-[13px] font-medium text-zinc-500">Комментарий</span>
           <input
@@ -219,6 +296,14 @@ export function AddTransactionSheet({
             className="h-12 w-full rounded-2xl bg-zinc-800 px-4 text-[16px] text-white outline-none placeholder:text-zinc-600"
           />
         </label>
+        {error ? (
+          <p
+            role="alert"
+            className="mt-4 rounded-2xl bg-red-500/10 px-4 py-3 text-[13px] text-red-400"
+          >
+            {error}
+          </p>
+        ) : null}
         <Button
           className="mt-5"
           onClick={() => void save()}

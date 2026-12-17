@@ -60,6 +60,7 @@ export interface DbEnabledFeatures {
 export interface DbProfile {
   id: string
   telegram_id: number | null
+  telegram_chat_id: number | null
   username: string | null
   first_name: string | null
   avatar_url: string | null
@@ -106,4 +107,104 @@ export interface DbUpdateTransaction {
   occurred_at?: string
   is_reviewed?: boolean
   ai_suggested_category?: boolean
+}
+
+export interface DbSavingsGoal {
+  id: string
+  user_id: string
+  title: string
+  target_amount: number
+  current_amount: number
+  deadline: string | null
+  icon: string
+  color: string
+  storage_bank: DbBankId
+  topup_bank: DbBankId
+  account_number: string
+  recipient_name: string
+  created_at: string
+}
+
+export interface DbCreateSavingsGoal {
+  title: string
+  target_amount: number
+  deadline?: string | null
+  icon?: string
+  color?: string
+  storage_bank: DbBankId
+  topup_bank: DbBankId
+  account_number: string
+  recipient_name: string
+}
+
+export type SavingsTransactionType = 'deposit' | 'withdraw'
+
+export interface DbSavingsTransaction {
+  id: string
+  goal_id: string
+  user_id: string
+  amount: number
+  type: SavingsTransactionType
+  note: string
+  created_at: string
+}
+
+export interface DbCategoryBudget {
+  id: string
+  user_id: string
+  category_id: string
+  monthly_limit: number
+  created_at: string
+}
+
+export type DebtDirection = 'owed_to_me' | 'i_owe'
+export type DebtStatus = 'open' | 'settled'
+
+export interface DbDebt {
+  id: string
+  user_id: string
+  person_name: string
+  amount: number
+  remaining_amount: number
+  direction: DebtDirection
+  transaction_id: string | null
+  note: string
+  status: DebtStatus
+  created_at: string
+  settled_at: string | null
+}
+
+export interface DbCreateDebt {
+  person_name: string
+  amount: number
+  direction: DebtDirection
+  transaction_id?: string | null
+  note?: string
+}
+
+export interface WeeklyDigestPayload {
+  period_start: string
+  period_end: string
+  expense_current: number
+  expense_previous: number
+  expense_delta_percent: number | null
+  top_category: { name: string; amount: number } | null
+  largest_purchase: {
+    amount: number
+    merchant_name: string | null
+    category_name: string | null
+    comment: string
+    occurred_at: string
+  } | null
+  uncategorized_count: number
+  generated_at?: string
+}
+
+export interface DbWeeklyDigest {
+  id: string
+  user_id: string
+  period_start: string
+  period_end: string
+  payload: WeeklyDigestPayload
+  created_at: string
 }

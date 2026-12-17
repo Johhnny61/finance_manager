@@ -359,3 +359,178 @@ export async function buildElqrLink(options: ElqrLinkOptions = {}): Promise<stri
     options.baseUrl && options.baseUrl.trim() ? options.baseUrl.trim() : DEFAULT_ELQR_BASE_URL
   return `${baseUrl.replace(/\/+$/, '')}/#${payload}`
 }
+
+/** Банки, для которых умеем собирать QR-ссылку пополнения копилки. */
+export type SavingsQrBankId = 'mbank' | 'bakai'
+
+export interface SavingsTopupPayloadInput {
+  storageBank: string
+  topupBank: string
+  accountNumber: string
+  recipientName: string
+  amount: number
+}
+
+export interface ParsedSavingsQrLink {
+  bank: SavingsQrBankId
+  accountNumber: string
+  recipientName: string
+  payload: string
+}
+
+/** TLV-поле с длиной в символах decoded-значения (как в EMVCo ELQR). */
+function tlvField(tag: string, value: string, length: number = value.length): string {
+  if (length > 99) {
+    throw elqrError(`значение тега ${tag} длиннее 99 символов`)
+  }
+  return `${tag}${String(length).padStart(2, '0')}${value}`
+}
+
+function decodeRawValue(raw: string): string {
+  return tryDecodeUri(raw) ?? raw
+}
+
+function normalizeSavingsAccountNumber(value: string): string {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length !== 16) {
+    throw new Error('Номер счёта должен состоять из 16 цифр')
+  }
+  return digits
+}
+
+/** SHA-256 по decoded payload, последние 4 hex в UPPERCASE + тег 63. */
+async function appendSavingsChecksum(payload: string): Promise<string> {
+  const cryptoApi = globalThis.crypto
+  if (!cryptoApi?.subtle) {
+    throw new Error('Web Crypto недоступен')
+  }
+  const digest = await cryptoApi.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(decodeRawValue(payload)),
+  )
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
+  return `${payload}6304${hex.slice(-4).toUpperCase()}`
+}
+
+/**
+ * Сборка ссылки-диплинка для пополнения копилки с другого банка.
+ * Переводы по QR между своими счетами внутри одного банка не работают,
+ * поэтому storageBank и topupBank обязаны различаться.
+ */
+export async function buildSavingsTopupPayload(
+  input: SavingsTopupPayloadInput,
+): Promise<string> {
+  const { storageBank, topupBank } = input
+  if (storageBank === topupBank) {
+    throw new Error('Нельзя пополнять копилку из того же банка: переводы между своими счетами внутри одного банка не работают')
+  }
+
+  const accountNumber = normalizeSavingsAccountNumber(input.accountNumber)
+  const recipientName = input.recipientName.trim()
+  if (!recipientName) {
+    throw new Error('Укажите имя получателя')
+  }
+  const amount = Number.isFinite(input.amount) && input.amount > 0 ? input.amount : 0
+  const encodedName = encodeURIComponent(recipientName)
+
+  if (storageBank === 'bakai') {
+    const amountSoms = Math.round(amount)
+    const fields: string[] = [
+      tlvField('00', '01'),
+      tlvField('01', amountSoms > 0 ? '12' : '11'),
+      tlvField(
+        '32',
+        [
+          tlvField('00', 'qr.bakai.kg'),
+          tlvField('01', '3'),
+          tlvField('10', accountNumber),
+          tlvField('13', '12'),
+        ].join(''),
+      ),
+      tlvField('33', '0008BAKAIAPP'),
+      tlvField('52', '6538'),
+      tlvField('53', '417'),
+      tlvField('59', encodedName, recipientName.length),
+    ]
+    if (amountSoms > 0) {
+      fields.push(tlvField('54', String(amountSoms)))
+    }
+    const payload = await appendSavingsChecksum(fields.join(''))
+    return `https://bakai.app#${payload}`
+  }
+
+  if (storageBank === 'mbank') {
+    const tyiyn = Math.round(amount * 100)
+    const fields: string[] = [
+      tlvField('00', '01'),
+      tlvField('01', tyiyn > 0 ? '12' : '11'),
+      tlvField(
+        '32',
+        [
+          tlvField('00', 'c2c.mbank.kg'),
+          tlvField('01', '02'),
+          tlvField('10', accountNumber),
+          tlvField('12', '11'),
+          tlvField('13', '11'),
+        ].join(''),
+      ),
+      tlvField('53', '417'),
+    ]
+    if (tyiyn > 0) {
+      fields.push(tlvField('54', String(tyiyn)))
+    }
+    fields.push(tlvField('59', encodedName, recipientName.length))
+    const payload = await appendSavingsChecksum(fields.join(''))
+    return `https://app.mbank.kg/qr/#${payload}`
+  }
+
+  throw new Error('QR-пополнение копилки доступно для Bakai и MBANK')
+}
+
+/** Достаёт банк, 16-значный счёт и имя получателя из ссылки bakai.app / app.mbank.kg. */
+export function parseSavingsQrLink(rawLink: string): ParsedSavingsQrLink | null {
+  const raw = rawLink.trim()
+  if (!raw) {
+    return null
+  }
+
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+
+  const host = url.hostname.toLowerCase()
+  let bank: SavingsQrBankId | null = null
+  if (host === 'bakai.app' || host.endsWith('.bakai.app')) {
+    bank = 'bakai'
+  } else if (host === 'app.mbank.kg' || host === 'mbank.kg' || host.endsWith('.mbank.kg')) {
+    bank = 'mbank'
+  }
+  if (!bank) {
+    return null
+  }
+
+  const payload = url.hash ? url.hash.slice(1) : (url.searchParams.get('payload') ?? '')
+  if (!payload) {
+    return null
+  }
+
+  try {
+    const nodes = parseElqrPayload(payload)
+    const merchant = nodes.find((node) => node.tag === '32')
+    const accountNode = merchant?.children?.find((node) => node.tag === '10')
+    const recipientNode = nodes.find((node) => node.tag === '59')
+    const accountNumber = (accountNode?.rawValue ?? '').replace(/\D/g, '')
+    if (accountNumber.length !== 16) {
+      return null
+    }
+    const recipientName = recipientNode ? decodeRawValue(recipientNode.rawValue).trim() : ''
+    return { bank, accountNumber, recipientName, payload }
+  } catch {
+    return null
+  }
+}

@@ -19,6 +19,15 @@ export interface MonthlySummary {
   byIncomeCategory: CategoryShare[]
 }
 
+export interface CategoryBudgetHint {
+  monthly_limit: number
+  spent: number
+  willExhaust: boolean
+  level: 'ok' | 'warning' | 'danger'
+  exhaustionDate: string | null
+  shortfallDays: number
+}
+
 export interface PeriodSummary {
   from: string
   to: string

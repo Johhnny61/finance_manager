@@ -143,19 +143,27 @@ export function TopNotificationBar() {
 
   const handleNotificationClick = (item: AppNotification) => {
     triggerHaptic('light')
-    if (item.transaction_id) {
+    const rawUrl = item.url.trim() || '/'
+    const customTransactionUrl =
+      Boolean(item.transaction_id) && rawUrl.startsWith('/debts')
+    if (item.transaction_id && !customTransactionUrl) {
       void markReadByTransaction(item.transaction_id)
-    } else {
+    } else if (!item.transaction_id) {
       void markRead(item.id)
     }
     setOpen(false)
+
+    if (customTransactionUrl) {
+      // Долг закроется после подтверждения на /debts?confirm=...
+      navigate(rawUrl)
+      return
+    }
 
     if (item.transaction_id) {
       navigate(`/?tx=${encodeURIComponent(item.transaction_id)}`)
       return
     }
 
-    const rawUrl = item.url.trim() || '/'
     if (rawUrl.startsWith('/')) {
       navigate(rawUrl)
       return

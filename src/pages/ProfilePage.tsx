@@ -3,9 +3,9 @@
  * - ProfilePage — профиль, токен для интеграций и локальные настройки безопасности
  */
 
-import { Check, ChevronRight, Copy, KeyRound, LogOut, Wallet } from 'lucide-react'
+import { Check, ChevronRight, Copy, HandCoins, KeyRound, LogOut, Wallet } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { SecuritySettings } from '@/modules/lock'
 import { OnboardingWizard } from '@/modules/onboarding'
 import { BalanceSheet } from '@/modules/profile'
@@ -183,6 +183,22 @@ export function ProfilePage() {
         </span>
         <ChevronRight size={18} className="shrink-0 text-zinc-500" />
       </button>
+
+      <Link
+        to="/debts"
+        className="mb-6 flex w-full items-center gap-3 rounded-3xl bg-zinc-900 px-4 py-4 text-left transition-transform duration-150 active:scale-[0.97]"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300">
+          <HandCoins size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">Долги и расчёты</span>
+          <span className="mt-0.5 block text-[12px] text-zinc-500">
+            Кто кому должен и возвраты
+          </span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-zinc-500" />
+      </Link>
 
       {remote ? (
         <section className="mb-6 rounded-3xl bg-zinc-900 px-4 py-4">

@@ -1,9 +1,14 @@
 import type {
   DbBankId,
   DbCategory,
+  DbCategoryBudget,
+  DbDebt,
   DbEnabledFeatures,
   DbProfile,
+  DbSavingsGoal,
+  DbSavingsTransaction,
   DbTransaction,
+  DbWeeklyDigest,
 } from '@/shared/model/database'
 import { DEMO_CATEGORIES, DEMO_TRANSACTIONS } from './demoSeed'
 import { notifyFinanceChanges } from './financeEvents'
@@ -11,6 +16,11 @@ import { notifyFinanceChanges } from './financeEvents'
 const CATEGORIES_KEY = 'finance.demo.categories'
 const TRANSACTIONS_KEY = 'finance.demo.transactions'
 const PROFILE_KEY = 'finance.demo.profile'
+const SAVINGS_GOALS_KEY = 'finance.demo.savingsGoals'
+const SAVINGS_TRANSACTIONS_KEY = 'finance.demo.savingsTransactions'
+const CATEGORY_BUDGETS_KEY = 'finance.demo.categoryBudgets'
+const DEBTS_KEY = 'finance.demo.debts'
+const WEEKLY_DIGESTS_KEY = 'finance.demo.weeklyDigests'
 
 export const DEMO_USER_ID = 'demo-user'
 
@@ -52,6 +62,7 @@ function normalizeDemoTrackedBanks(value: unknown): DbBankId[] {
 const DEFAULT_DEMO_PROFILE: DbProfile = {
   id: 'demo-profile',
   telegram_id: null,
+  telegram_chat_id: null,
   username: null,
   first_name: 'Demo',
   avatar_url: null,
@@ -143,6 +154,10 @@ export function getDemoProfile(): DbProfile {
         typeof parsed.phone === 'string' && parsed.phone.trim().length > 0
           ? parsed.phone.trim()
           : null,
+      telegram_chat_id:
+        typeof parsed.telegram_chat_id === 'number' && Number.isFinite(parsed.telegram_chat_id)
+          ? parsed.telegram_chat_id
+          : null,
       primary_bank: isDemoBankId(parsed.primary_bank) ? parsed.primary_bank : 'mbank',
       tracked_banks: normalizeDemoTrackedBanks(parsed.tracked_banks),
       enabled_features: normalizeDemoFeatures(parsed.enabled_features),
@@ -158,4 +173,44 @@ export function getDemoProfile(): DbProfile {
 
 export function setDemoProfile(profile: DbProfile): void {
   localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
+}
+
+export function getDemoSavingsGoals(): DbSavingsGoal[] {
+  return readJson<DbSavingsGoal[]>(SAVINGS_GOALS_KEY, [])
+}
+
+export function setDemoSavingsGoals(rows: DbSavingsGoal[]): void {
+  writeJson(SAVINGS_GOALS_KEY, rows)
+}
+
+export function getDemoSavingsTransactions(): DbSavingsTransaction[] {
+  return readJson<DbSavingsTransaction[]>(SAVINGS_TRANSACTIONS_KEY, [])
+}
+
+export function setDemoSavingsTransactions(rows: DbSavingsTransaction[]): void {
+  writeJson(SAVINGS_TRANSACTIONS_KEY, rows)
+}
+
+export function getDemoCategoryBudgets(): DbCategoryBudget[] {
+  return readJson<DbCategoryBudget[]>(CATEGORY_BUDGETS_KEY, [])
+}
+
+export function setDemoCategoryBudgets(rows: DbCategoryBudget[]): void {
+  writeJson(CATEGORY_BUDGETS_KEY, rows)
+}
+
+export function getDemoDebts(): DbDebt[] {
+  return readJson<DbDebt[]>(DEBTS_KEY, [])
+}
+
+export function setDemoDebts(rows: DbDebt[]): void {
+  writeJson(DEBTS_KEY, rows)
+}
+
+export function getDemoWeeklyDigests(): DbWeeklyDigest[] {
+  return readJson<DbWeeklyDigest[]>(WEEKLY_DIGESTS_KEY, [])
+}
+
+export function setDemoWeeklyDigests(rows: DbWeeklyDigest[]): void {
+  writeJson(WEEKLY_DIGESTS_KEY, rows)
 }

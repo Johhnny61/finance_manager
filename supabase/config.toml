@@ -16,3 +16,7 @@ verify_jwt = false
 # Принимает свободный текст от авторизованного пользователя и обращается к Gemini.
 [functions.parse-transactions]
 verify_jwt = true
+
+# Воскресный дайджест: проверяет Authorization (CRON_SECRET или SUPABASE_SERVICE_ROLE_KEY) сам.
+[functions.weekly-digest]
+verify_jwt = false

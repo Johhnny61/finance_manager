@@ -150,23 +150,27 @@ self.addEventListener('notificationclick', (event) => {
       : ''
   const rawUrl = typeof data.url === 'string' && data.url.trim() ? data.url : '/'
 
-  let targetUrl
+  let requestedUrl
   try {
     const parsed = new URL(rawUrl, self.location.origin)
-    targetUrl =
+    requestedUrl =
       parsed.origin === self.location.origin
         ? parsed
         : new URL('/', self.location.origin)
   } catch {
-    targetUrl = new URL('/', self.location.origin)
+    requestedUrl = new URL('/', self.location.origin)
   }
 
-  if (transactionId) {
-    targetUrl = new URL(
-      `/?tx=${encodeURIComponent(transactionId)}`,
-      self.location.origin,
-    )
-  }
+  // Если ссылка ведёт на конкретный экран (например /debts?confirm=...),
+  // не подменяем её на карточку операции из-за transactionId.
+  const hasCustomUrl =
+    requestedUrl.pathname !== '/' ||
+    requestedUrl.search.length > 0 ||
+    requestedUrl.hash.length > 0
+  const useTransactionMessage = Boolean(transactionId) && !hasCustomUrl
+  const targetUrl = useTransactionMessage
+    ? new URL(`/?tx=${encodeURIComponent(transactionId)}`, self.location.origin)
+    : requestedUrl
 
   const targetPath = `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
 
@@ -197,7 +201,7 @@ self.addEventListener('notificationclick', (event) => {
         }
 
         let handled = false
-        if (transactionId) {
+        if (useTransactionMessage) {
           try {
             client.postMessage({ type: 'OPEN_TRANSACTION', transactionId })
             handled = true
