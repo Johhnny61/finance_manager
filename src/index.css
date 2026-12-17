@@ -135,76 +135,81 @@ input[type='datetime-local']::-webkit-date-and-time-value {
 }
 
 /* RollingNumber / Odometer: вертикальная прокрутка ленты 0–9 внутри маски. */
-.rolling-number {
+.odo-number {
+  /* Единая высота ячейки: от неё считаются и окно, и сдвиг ленты. */
+  --odo-h: 1.2em;
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
-  /* Высота маски 1.15em, но в строке число занимает ровно 1em — без скачка вёрстки. */
-  margin-block: -0.075em;
+  line-height: var(--odo-h);
+  /* В строке число занимает ровно 1em — без скачка вёрстки. */
+  margin-block: -0.1em;
 }
 
-.rolling-number__visual {
+.odo-visual {
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
+  line-height: var(--odo-h);
 }
 
-.rolling-number__affix {
+.odo-affix {
   display: inline-flex;
   align-items: center;
-  height: 1.15em;
-  line-height: 1.15em;
+  height: var(--odo-h);
+  line-height: var(--odo-h);
   white-space: pre;
 }
 
-.rolling-number__sign {
+.odo-sign {
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 0.62em;
-  height: 1.15em;
+  height: var(--odo-h);
+  line-height: var(--odo-h);
 }
 
-.rolling-number__sign-glyph {
+.odo-sign-glyph {
   grid-area: 1 / 1;
-  line-height: 1;
+  line-height: var(--odo-h);
   transition: opacity 260ms ease;
 }
 
-.rolling-token {
+.odo-token {
   display: inline-grid;
   grid-template-columns: 1fr;
-  align-items: stretch;
+  align-items: center;
   transition:
     grid-template-columns 280ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 220ms ease;
 }
 
-.rolling-token__inner {
+.odo-token__inner {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
-  /* Небольшой горизонтальный запас, чтобы маска не обрезала края цифр. */
+  /* Небольшой горизонтальный запас, чтобы окно не обрезало края цифр. */
   padding-inline: 0.05em;
   margin-inline: -0.05em;
   overflow: hidden;
 }
 
-.rolling-token--entering {
-  animation: rolling-token-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.odo-token--entering {
+  animation: odo-token-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.rolling-token--exiting {
+.odo-token--exiting {
   grid-template-columns: 0fr;
   opacity: 0;
   pointer-events: none;
-  animation: rolling-token-out 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: odo-token-out 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes rolling-token-in {
+@keyframes odo-token-in {
   from {
     grid-template-columns: 0fr;
     opacity: 0;
@@ -215,7 +220,7 @@ input[type='datetime-local']::-webkit-date-and-time-value {
   }
 }
 
-@keyframes rolling-token-out {
+@keyframes odo-token-out {
   from {
     grid-template-columns: 1fr;
     opacity: 1;
@@ -226,58 +231,62 @@ input[type='datetime-local']::-webkit-date-and-time-value {
   }
 }
 
-.rolling-number__mask {
-  display: inline-flex;
-  height: 1.15em;
-  overflow: hidden;
+.odo-window {
+  display: inline-block;
+  position: relative;
   flex: none;
+  height: var(--odo-h);
+  line-height: var(--odo-h);
+  overflow: hidden;
+  vertical-align: bottom;
   padding-inline: 0.05em;
   margin-inline: -0.05em;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%);
 }
 
-.rolling-number__reel {
+.odo-track {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  /* Важно: высота ленты — auto (10 ячеек), её нельзя растягивать/фиксировать. */
+  height: auto;
+  transform: translate3d(0, calc(var(--odo-digit, 0) * var(--odo-h) * -1), 0);
+  transition: transform var(--odo-duration, 550ms) cubic-bezier(0.22, 1, 0.36, 1) var(--odo-delay, 0ms);
   will-change: transform;
-  transition: transform var(--odometer-duration, 550ms) cubic-bezier(0.22, 1, 0.36, 1) var(--odometer-delay, 0ms);
 }
 
-.rolling-number__cell {
+.odo-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: none;
-  width: 100%;
-  height: 1.15em;
-  line-height: 1.15em;
+  flex: 0 0 var(--odo-h);
+  height: var(--odo-h);
+  line-height: var(--odo-h);
 }
 
-.rolling-number__static {
+.odo-static {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 1.15em;
-  line-height: 1.15em;
+  height: var(--odo-h);
+  line-height: var(--odo-h);
   white-space: pre;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rolling-number,
-  .rolling-number__reel,
-  .rolling-number__sign-glyph,
-  .rolling-token {
+  .odo-number,
+  .odo-track,
+  .odo-sign-glyph,
+  .odo-token {
     transition: none !important;
   }
 
-  .rolling-token,
-  .rolling-token--entering {
+  .odo-token,
+  .odo-token--entering {
     animation: none !important;
   }
 
-  .rolling-token--exiting {
+  .odo-token--exiting {
     display: none !important;
   }
 }

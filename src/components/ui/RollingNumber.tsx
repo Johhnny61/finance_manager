@@ -223,9 +223,10 @@ function mergeTrackedTokens(prev: readonly TrackedToken[], next: readonly Token[
 }
 
 function tokenStyle(token: Token, durationMs: number): CSSProperties {
+  const delayMs = token.kind === 'digit' ? token.delayMs : 0
   return {
-    '--odometer-duration': `${Math.max(0, durationMs)}ms`,
-    '--odometer-delay': `${token.kind === 'digit' ? token.delayMs : 0}ms`,
+    '--odo-duration': `${Math.max(0, durationMs)}ms`,
+    '--odo-delay': `${delayMs}ms`,
   } as CSSProperties
 }
 
@@ -305,15 +306,15 @@ export function RollingNumber({
 
   return (
     <span
-      className={cn('rolling-number transition-colors duration-300', className)}
+      className={cn('odo-number transition-colors duration-300', className)}
     >
       <span className="sr-only">{accessibleText}</span>
-      <span className="rolling-number__visual" aria-hidden="true">
+      <span className="odo-visual" aria-hidden="true">
         {hasSignSlot ? (
-          <span className="rolling-number__sign">
+          <span className="odo-sign">
             <span
               className={cn(
-                'rolling-number__sign-glyph',
+                'odo-sign-glyph',
                 showPlus ? 'opacity-100' : 'opacity-0',
               )}
             >
@@ -321,7 +322,7 @@ export function RollingNumber({
             </span>
             <span
               className={cn(
-                'rolling-number__sign-glyph',
+                'odo-sign-glyph',
                 showMinus ? 'opacity-100' : 'opacity-0',
               )}
             >
@@ -330,45 +331,46 @@ export function RollingNumber({
           </span>
         ) : null}
 
-        {prefix ? <span className="rolling-number__affix">{prefix}</span> : null}
+        {prefix ? <span className="odo-affix">{prefix}</span> : null}
 
         {tracked.map((token) => (
           <span
             key={token.key}
             className={cn(
-              'rolling-token',
-              token.phase === 'entering' && 'rolling-token--entering',
-              token.phase === 'exiting' && 'rolling-token--exiting',
+              'odo-token',
+              token.phase === 'entering' && 'odo-token--entering',
+              token.phase === 'exiting' && 'odo-token--exiting',
             )}
             onAnimationEnd={(event) =>
               handleTokenAnimationEnd(token.key, event)
             }
           >
-            <span className="rolling-token__inner">
+            <span className="odo-token__inner">
               {token.kind === 'digit' ? (
-                <span className="rolling-number__mask">
+                <span className="odo-window">
                   <span
-                    className="rolling-number__reel"
+                    className="odo-track"
                     style={{
                       ...tokenStyle(token, durationMs),
-                      transform: `translate3d(0, ${-(ready ? token.digit : 0) * 10}%, 0)`,
-                    }}
+                      '--odo-digit': String(ready ? token.digit : 0),
+                      transform: `translate3d(0, calc(${-(ready ? token.digit : 0)} * var(--odo-h)), 0)`,
+                    } as CSSProperties}
                   >
                     {DIGITS.map((digit) => (
-                      <span key={digit} className="rolling-number__cell">
+                      <span key={digit} className="odo-cell">
                         {digit}
                       </span>
                     ))}
                   </span>
                 </span>
               ) : (
-                <span className="rolling-number__static">{token.char}</span>
+                <span className="odo-static">{token.char}</span>
               )}
             </span>
           </span>
         ))}
 
-        {suffix ? <span className="rolling-number__affix">{suffix}</span> : null}
+        {suffix ? <span className="odo-affix">{suffix}</span> : null}
       </span>
     </span>
   )

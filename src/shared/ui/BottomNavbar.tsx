@@ -143,10 +143,11 @@ export function BottomNavbar() {
   }
 
   return (
+    // Навбар рендерится в TabLayout и фиксирован на всех пяти вкладках.
     <nav
       aria-label="Основная навигация"
       data-keyboard-hide=""
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(env(safe-area-inset-bottom),12px)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(calc(env(safe-area-inset-bottom)_-_18px),4px)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
     >
       <div
         ref={containerRef}
