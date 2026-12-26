@@ -27,7 +27,7 @@ import {
   SavingsGoalPage,
   SavingsPage,
 } from '@/pages'
-import { isSupabaseConfigured } from '@/shared/api/env'
+import { isSupabaseConfigured, isTestModeEnabled } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { subscribeToFinanceRealtime } from '@/shared/api/financeRealtime'
@@ -35,13 +35,14 @@ import { useAuthSession } from '@/shared/api/useAuthSession'
 import { useVisualViewport } from '@/shared/lib/useVisualViewport'
 import type { DbProfile } from '@/shared/model/database'
 import { BottomNavbar } from '@/shared/ui/BottomNavbar'
+import { Button } from '@/shared/ui/Button'
 import { LoadingScreen } from '@/shared/ui/LoadingScreen'
 import { TopBarActions } from '@/shared/ui/TopBarActions'
 
 /** Корневой компонент: сессия, данные + экран блокировки поверх всех страниц. */
 export function App() {
   useVisualViewport()
-  const { session, loading } = useAuthSession()
+  const { session, loading, testModeError } = useAuthSession()
   const userId = session?.user.id ?? null
 
   useEffect(() => {
@@ -81,11 +82,18 @@ export function App() {
     }
   }, [userId])
 
+  const authGate = (
+    <AuthGate
+      loading={loading}
+      authenticated={Boolean(session)}
+      userId={userId}
+      testModeError={testModeError}
+    />
+  )
+
   return (
     <BrowserRouter>
-      <AppLockGuard>
-        <AuthGate loading={loading} authenticated={Boolean(session)} userId={userId} />
-      </AppLockGuard>
+      {isTestModeEnabled() ? authGate : <AppLockGuard>{authGate}</AppLockGuard>}
     </BrowserRouter>
   )
 }
@@ -94,10 +102,15 @@ interface AuthGateProps {
   loading: boolean
   authenticated: boolean
   userId: string | null
+  testModeError: string | null
 }
 
-function AuthGate({ loading, authenticated, userId }: AuthGateProps) {
+function AuthGate({ loading, authenticated, userId, testModeError }: AuthGateProps) {
   const location = useLocation()
+
+  if (testModeError) {
+    return <TestModeErrorScreen message={testModeError} />
+  }
 
   if (loading) {
     return <LoadingScreen />
@@ -120,6 +133,24 @@ function AuthGate({ loading, authenticated, userId }: AuthGateProps) {
   }
 
   return <AppRoutes userId={userId} />
+}
+
+/** Экран ошибки автовхода в тестовом режиме. */
+function TestModeErrorScreen({ message }: { message: string }) {
+  return (
+    <div className="flex min-h-app w-full flex-col items-center justify-center gap-5 bg-black px-6 text-center">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-zinc-900 text-[22px] font-bold tracking-tight text-white">
+        С
+      </div>
+      <div className="max-w-sm space-y-2">
+        <p className="text-[17px] font-semibold text-white">Тестовый режим недоступен</p>
+        <p className="text-[14px] leading-relaxed text-zinc-500">{message}</p>
+      </div>
+      <Button className="max-w-sm" onClick={() => window.location.reload()}>
+        Повторить
+      </Button>
+    </div>
+  )
 }
 
 interface AppRoutesProps {

@@ -1,12 +1,22 @@
 import type { Session } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
-import { isSupabaseConfigured } from './env'
+import { signInTestUser } from './auth'
+import { isSupabaseConfigured, isTestModeEnabled } from './env'
 import { getSupabaseClient } from './supabaseClient'
 
-export function useAuthSession(): { session: Session | null; loading: boolean } {
+export interface AuthSessionState {
+  session: Session | null
+  loading: boolean
+  /** Ошибка автовхода в тестовом режиме (показывается вместо экрана логина). */
+  testModeError: string | null
+}
+
+export function useAuthSession(): AuthSessionState {
   const configured = isSupabaseConfigured()
+  const testMode = isTestModeEnabled()
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(configured)
+  const [testModeError, setTestModeError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!configured) {
@@ -15,26 +25,49 @@ export function useAuthSession(): { session: Session | null; loading: boolean } 
 
     const supabase = getSupabaseClient()
     let active = true
+    // Пока идёт автовход в тестовом режиме, не показываем старые/чужие сессии.
+    let acceptAuthEvents = !testMode
 
-    void supabase.auth
-      .getSession()
-      .then(({ data }) => {
+    async function initSession() {
+      try {
+        if (testMode) {
+          const testSession = await signInTestUser()
+          if (!active) {
+            return
+          }
+          if (testSession) {
+            setSession(testSession)
+            setLoading(false)
+            acceptAuthEvents = true
+            return
+          }
+        }
+
+        const { data } = await supabase.auth.getSession()
         if (!active) {
           return
         }
         setSession(data.session)
         setLoading(false)
-      })
-      .catch(() => {
-        if (active) {
-          setLoading(false)
+      } catch (error) {
+        if (!active) {
+          return
         }
-      })
+        setTestModeError(
+          error instanceof Error ? error.message : 'Не удалось войти в тестовом режиме',
+        )
+        setLoading(false)
+      } finally {
+        acceptAuthEvents = true
+      }
+    }
+
+    void initSession()
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) {
+      if (!active || !acceptAuthEvents) {
         return
       }
       setSession(nextSession)
@@ -45,7 +78,7 @@ export function useAuthSession(): { session: Session | null; loading: boolean } 
       active = false
       subscription.unsubscribe()
     }
-  }, [configured])
+  }, [configured, testMode])
 
-  return { session, loading }
+  return { session, loading, testModeError }
 }

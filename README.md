@@ -11,9 +11,24 @@ npm run dev
 
 Без `VITE_SUPABASE_URL` приложение работает в **demo-режиме** на `localStorage` с моковыми данными.
 
+## Тестовый режим
+
+Чтобы входить без Telegram под тестовым пользователем (`test_user`, telegram_id `999000001`), добавьте в `.env`:
+
+```bash
+VITE_TEST_MODE=true
+VITE_TEST_PASSWORD=<пароль тестового пользователя>
+```
+
+При старте приложение само выполнит вход под тестовым пользователем и сразу откроет главную — экран логина и локальный PIN не показываются. Чтобы выключить режим, поставьте `VITE_TEST_MODE=false` (или удалите строку) и перезапустите dev-сервер.
+
+Email по умолчанию — `tg_999000001@telegram.local`, при необходимости его можно переопределить через `VITE_TEST_EMAIL`. Пароль в репозиторий не коммитится: он задаётся только в локальном `.env`.
+
+Не включайте тестовый режим в продакшен-сборке.
+
 ## Supabase
 
-1. Скопируйте `.env.example` в `.env`.
+1. Создайте `.env` в корне проекта (пример переменных — в README и `src/vite-env.d.ts`).
 2. Заполните `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` и `VITE_IOS_SHORTCUT_URL` (ссылка на шорткат MBANK для iPhone).
 3. Примените `supabase/schema.sql` в проекте Supabase.
 4. Примените миграции из `supabase/migrations` (`profiles`, поля `transactions` для импорта, `categories.user_id` для realtime, `telegram_login_sessions` для входа по deep link, `category_rules` для «Умной памяти»).

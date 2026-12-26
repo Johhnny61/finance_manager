@@ -8,6 +8,9 @@ interface ImportMetaEnv {
   readonly VITE_BANK_SHORTCUT_URL?: string
   readonly VITE_WALLET_SHORTCUT_URL?: string
   readonly VITE_VAPID_PUBLIC_KEY?: string
+  readonly VITE_TEST_MODE?: string
+  readonly VITE_TEST_EMAIL?: string
+  readonly VITE_TEST_PASSWORD?: string
 }
 
 interface ImportMeta {

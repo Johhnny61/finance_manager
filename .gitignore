@@ -26,3 +26,8 @@ supabase/.temp
 *.njsproj
 *.sln
 *.sw?
+qa/.runs/
+qa/.tmp/
+qa/.auth/
+qa/.auth-state.json
+qa/auth-state.json

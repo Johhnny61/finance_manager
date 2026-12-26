@@ -1,3 +1,5 @@
+import type { Session } from '@supabase/supabase-js'
+import { getTestUserCredentials, isTestModeEnabled } from './env'
 import { getSupabaseClient } from './supabaseClient'
 
 interface AuthFunctionResponse {
@@ -94,4 +96,45 @@ export async function pollTelegramLink(token: string): Promise<TelegramLinkStatu
   }
 
   throw new Error('Неизвестный статус входа')
+}
+
+let testSignInRequest: Promise<Session | null> | null = null
+
+/**
+ * Автовход под тестовым пользователем (VITE_TEST_MODE=true).
+ * Запрос общий на всё приложение, чтобы параллельные вызовы useAuthSession
+ * не дёргали signInWithPassword несколько раз.
+ */
+export async function signInTestUser(): Promise<Session | null> {
+  if (!isTestModeEnabled()) {
+    return null
+  }
+
+  const credentials = getTestUserCredentials()
+  if (!credentials) {
+    throw new Error('Тестовый режим включён, но в .env не задан VITE_TEST_PASSWORD')
+  }
+
+  if (!testSignInRequest) {
+    testSignInRequest = (async () => {
+      const supabase = getSupabaseClient()
+      const { data } = await supabase.auth.getSession()
+      const currentEmail = data.session?.user.email?.trim().toLowerCase() ?? ''
+
+      if (data.session && currentEmail === credentials.email.toLowerCase()) {
+        return data.session
+      }
+
+      const { data: signIn, error } = await supabase.auth.signInWithPassword(credentials)
+      if (error) {
+        throw new Error(`Не удалось войти под тестовым пользователем: ${error.message}`)
+      }
+
+      return signIn.session
+    })().finally(() => {
+      testSignInRequest = null
+    })
+  }
+
+  return testSignInRequest
 }
