@@ -31,3 +31,5 @@ qa/.tmp/
 qa/.auth/
 qa/.auth-state.json
 qa/auth-state.json
+opencode.json
+qa/
