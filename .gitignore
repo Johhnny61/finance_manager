@@ -33,3 +33,4 @@ qa/.auth-state.json
 qa/auth-state.json
 opencode.json
 qa/
+REFACTORING_PLAN.md

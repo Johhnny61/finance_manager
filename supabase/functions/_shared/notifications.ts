@@ -10,6 +10,11 @@ export interface PushNotificationPayload {
   kind?: string | null
 }
 
+export interface SendPushResult {
+  saved: boolean
+  deliveredCount: number
+}
+
 interface PushSubscriptionRow {
   id: string
   endpoint: string
@@ -33,7 +38,10 @@ export async function sendPushNotification(
   admin: SupabaseClient,
   userId: string,
   payload: PushNotificationPayload,
-): Promise<void> {
+): Promise<SendPushResult> {
+  let saved = false
+  let deliveredCount = 0
+
   try {
     let notificationId: string | null = null
 
@@ -73,6 +81,7 @@ export async function sendPushNotification(
         typeof (inserted as { id?: unknown }).id === 'string'
       ) {
         notificationId = (inserted as { id: string }).id
+        saved = true
       }
     } catch (error) {
       console.error('sendPushNotification: ошибка сохранения уведомления', error)
@@ -82,7 +91,7 @@ export async function sendPushNotification(
       const publicKey = Deno.env.get('VAPID_PUBLIC_KEY')?.trim()
       const privateKey = Deno.env.get('VAPID_PRIVATE_KEY')?.trim()
       if (!publicKey || !privateKey) {
-        return
+        return { saved, deliveredCount }
       }
 
       const { data, error } = await admin
@@ -92,12 +101,12 @@ export async function sendPushNotification(
 
       if (error) {
         console.error('sendPushNotification: не удалось загрузить подписки', error.message)
-        return
+        return { saved, deliveredCount }
       }
 
       const subscriptions = (data ?? []) as PushSubscriptionRow[]
       if (subscriptions.length === 0) {
-        return
+        return { saved, deliveredCount }
       }
 
       const subject = Deno.env.get('VAPID_SUBJECT')?.trim() || 'mailto:noreply@example.com'
@@ -128,6 +137,7 @@ export async function sendPushNotification(
               },
               body,
             )
+            deliveredCount += 1
           } catch (error) {
             const statusCode = getStatusCode(error)
             if (statusCode === 404 || statusCode === 410) {
@@ -154,4 +164,6 @@ export async function sendPushNotification(
   } catch (error) {
     console.error('sendPushNotification: непредвиденная ошибка', error)
   }
+
+  return { saved, deliveredCount }
 }

@@ -125,7 +125,7 @@ async function updateNextReminderAt(
   userId: string,
   goalId: string,
   now: Date,
-): Promise<void> {
+): Promise<string | null> {
   const next = computeNextReminderAt(
     {
       reminder_enabled: true,
@@ -136,14 +136,16 @@ async function updateNextReminderAt(
     },
     now,
   )
+  const nextIso = next ? next.toISOString() : null
   const { error } = await admin
     .from('savings_goals')
-    .update({ next_reminder_at: next ? next.toISOString() : null })
+    .update({ next_reminder_at: nextIso })
     .eq('id', goalId)
     .eq('user_id', userId)
   if (error) {
     console.error('savings-reminders: не удалось сдвинуть next_reminder_at', error.message)
   }
+  return nextIso
 }
 
 Deno.serve(async (req) => {
@@ -203,7 +205,23 @@ Deno.serve(async (req) => {
         const targetAmount = toNumber(goal.target_amount)
         const currentAmount = toNumber(goal.current_amount)
         if (currentAmount >= targetAmount && targetAmount > 0) {
-          results.push({ goal_id: goalId, user_id: userId, delivered: 'completed' })
+          const { error: disableError } = await admin
+            .from('savings_goals')
+            .update({ reminder_enabled: false, next_reminder_at: null })
+            .eq('id', goalId)
+            .eq('user_id', userId)
+          if (disableError) {
+            console.error(
+              'savings-reminders: не удалось отключить напоминание завершённой цели',
+              disableError.message,
+            )
+          }
+          results.push({
+            goal_id: goalId,
+            user_id: userId,
+            delivered: 'completed',
+            next_reminder_at: null,
+          })
           continue
         }
 
@@ -226,22 +244,12 @@ Deno.serve(async (req) => {
         }
 
         if ((deposits ?? []).length > 0) {
-          await updateNextReminderAt(admin, goal, userId, goalId, now)
-          const next = computeNextReminderAt(
-            {
-              reminder_enabled: true,
-              reminder_frequency: goal.reminder_frequency,
-              reminder_weekday: goal.reminder_weekday,
-              reminder_day_of_month: goal.reminder_day_of_month,
-              reminder_time: goal.reminder_time,
-            },
-            now,
-          )
+          const nextReminderAt = await updateNextReminderAt(admin, goal, userId, goalId, now)
           results.push({
             goal_id: goalId,
             user_id: userId,
             delivered: 'skipped_recent_deposit',
-            next_reminder_at: next ? next.toISOString() : null,
+            next_reminder_at: nextReminderAt,
           })
           continue
         }
@@ -275,14 +283,18 @@ Deno.serve(async (req) => {
         }
 
         if (!subscriptionError && (subscriptionCount ?? 0) > 0 && webPushConfigured) {
-          await sendPushNotification(admin, userId, {
+          const pushResult = await sendPushNotification(admin, userId, {
             title: `Напоминание о копилке · ${goalTitle}`,
             body: pushBody,
             url: goalUrl,
             kind: 'savings_reminder',
           })
-          delivered = 'web_push'
-        } else {
+          if (pushResult.deliveredCount > 0) {
+            delivered = 'web_push'
+          }
+        }
+
+        if (delivered === 'none') {
           const { data: profile, error: profileError } = await admin
             .from('profiles')
             .select('telegram_chat_id')
@@ -324,22 +336,12 @@ Deno.serve(async (req) => {
         }
 
         if (delivered === 'web_push' || delivered === 'telegram') {
-          await updateNextReminderAt(admin, goal, userId, goalId, now)
-          const next = computeNextReminderAt(
-            {
-              reminder_enabled: true,
-              reminder_frequency: goal.reminder_frequency,
-              reminder_weekday: goal.reminder_weekday,
-              reminder_day_of_month: goal.reminder_day_of_month,
-              reminder_time: goal.reminder_time,
-            },
-            now,
-          )
+          const nextReminderAt = await updateNextReminderAt(admin, goal, userId, goalId, now)
           results.push({
             goal_id: goalId,
             user_id: userId,
             delivered,
-            next_reminder_at: next ? next.toISOString() : null,
+            next_reminder_at: nextReminderAt,
           })
         } else {
           results.push({ goal_id: goalId, user_id: userId, delivered })

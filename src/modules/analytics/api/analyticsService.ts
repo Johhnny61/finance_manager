@@ -110,9 +110,10 @@ function toPeriodSummary(
 export const analyticsService = {
   async getMonthlySummary(year: number, month: number): Promise<MonthlySummary> {
     const adapter = getFinanceAdapter()
-    const [transactions, categories] = await Promise.all([
+    const [transactions, categories, profile] = await Promise.all([
       adapter.listTransactions(),
       adapter.listCategories(),
+      adapter.getProfile().catch(() => null),
     ])
 
     const selectedMonthIndex = year * 12 + (month - 1)
@@ -129,7 +130,7 @@ export const analyticsService = {
       const rowMonth = toMonthIndex(row.occurred_at)
       return rowMonth !== null && rowMonth <= selectedMonthIndex
     })
-    const balance = computeTotalBalance(rowsToMonthEnd) ?? 0
+    const balance = computeTotalBalance(rowsToMonthEnd, profile?.initial_balance ?? 0) ?? 0
 
     return {
       year,

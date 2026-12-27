@@ -18,6 +18,10 @@ import {
 import {
   computeLatestBankBalance as computeClientLatestBankBalance,
   computeTotalBalance as computeClientTotalBalance,
+  countsInAvailableBalance as clientCountsInAvailableBalance,
+  countsInExpense as clientCountsInExpense,
+  countsInIncome as clientCountsInIncome,
+  isBankBalanceSnapshotCandidate as clientIsBankBalanceSnapshotCandidate,
 } from '../shared/lib/transactionRules.ts'
 
 function pushToTransaction(
@@ -797,4 +801,47 @@ test('Fallback ВСЕ БАНКИ без snapshot: initial_balance + income - exp
   ]
 
   assert.equal(computeClientTotalBalance(rows, 50), 102)
+})
+
+test('status=undefined учитывается как posted во всех правилах баланса и отчётов', () => {
+  type ClientTx = Parameters<typeof computeClientLatestBankBalance>[0][number]
+  const txIncome: ClientTx = {
+    id: 'u-inc',
+    kind: 'income',
+    amount: 200,
+    bank: 'mbank',
+    balance: 1200,
+    occurred_at: '2026-12-17T10:00:00Z',
+    created_at: '2026-12-17T10:00:00Z',
+  }
+  const txExpense: ClientTx = {
+    id: 'u-exp',
+    kind: 'expense',
+    amount: 50,
+    bank: 'mbank',
+    balance: null,
+    occurred_at: '2026-12-17T11:00:00Z',
+    created_at: '2026-12-17T11:00:00Z',
+  }
+  const txDeclined: ClientTx = {
+    id: 'u-dec',
+    kind: 'expense',
+    amount: 999,
+    bank: 'mbank',
+    status: 'declined',
+    balance: 1,
+    occurred_at: '2026-12-17T12:00:00Z',
+    created_at: '2026-12-17T12:00:00Z',
+  }
+
+  assert.equal(clientCountsInIncome(txIncome), true)
+  assert.equal(clientCountsInExpense(txExpense), true)
+  assert.equal(clientCountsInExpense(txDeclined), false)
+  assert.equal(clientCountsInAvailableBalance(txIncome), true)
+  assert.equal(clientCountsInAvailableBalance(txExpense), true)
+  assert.equal(clientCountsInAvailableBalance(txDeclined), false)
+  assert.equal(clientIsBankBalanceSnapshotCandidate(txIncome), true)
+  assert.equal(clientIsBankBalanceSnapshotCandidate(txDeclined), false)
+  assert.equal(computeClientLatestBankBalance([txIncome, txExpense, txDeclined], 'mbank'), 1150)
+  assert.equal(computeClientTotalBalance([txIncome, txExpense, txDeclined]), 1150)
 })

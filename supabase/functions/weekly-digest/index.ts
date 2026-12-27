@@ -478,14 +478,18 @@ Deno.serve(async (req) => {
               ? `Не разобрано: ${payload.uncategorized_count}. Разберите за 30 сек.`
               : 'Все операции разобраны.',
           )
-          await sendPushNotification(admin, userId, {
+          const pushResult = await sendPushNotification(admin, userId, {
             title: `Воскресный дайджест · ${formatShortRange(periodStart, periodEnd)}`,
             body: parts.join('. '),
             url: `/digest/${digestId}`,
             kind: 'weekly_digest',
           })
-          delivered = 'web_push'
-        } else {
+          if (pushResult.deliveredCount > 0) {
+            delivered = 'web_push'
+          }
+        }
+
+        if (delivered === 'none') {
           const telegramChatId = Number(profile.telegram_chat_id)
           if (
             botToken &&

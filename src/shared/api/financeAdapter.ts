@@ -60,7 +60,7 @@ function mapNullableNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
+export function mapTransactionRow(row: Record<string, unknown>): DbTransaction {
   const amountRaw = row.amount
   const amount = typeof amountRaw === 'number' ? amountRaw : Number(amountRaw)
   const rawKind = row.type

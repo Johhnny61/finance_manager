@@ -74,8 +74,24 @@ export const debtService = {
   },
 
   async findByTransaction(transactionId: string): Promise<DbDebt | null> {
-    const debts = await this.list()
-    return debts.find((debt) => debt.transaction_id === transactionId) ?? null
+    const userId = await resolveUserId()
+    if (!isSupabaseConfigured()) {
+      return (
+        getDemoDebts().find(
+          (debt) => debt.user_id === userId && debt.transaction_id === transactionId,
+        ) ?? null
+      )
+    }
+    const { data, error } = await getSupabaseClient()
+      .from('debts')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('transaction_id', transactionId)
+      .maybeSingle()
+    if (error) {
+      throw error
+    }
+    return data ? mapDebtRow(data as Record<string, unknown>) : null
   },
 
   async create(input: DbCreateDebt): Promise<DbDebt> {
@@ -162,7 +178,7 @@ export const debtService = {
     return this.create({ ...input, transaction_id: transactionId })
   },
 
-  /** Погашение на сумму; при нулевом остатке долг закрывается. */
+  /** Атомарное погашение на сумму; при нулевом остатке долг закрывается. */
   async repay(id: string, amount: number): Promise<DbDebt> {
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('Сумма погашения должна быть больше 0')
@@ -188,33 +204,10 @@ export const debtService = {
       return next
     }
 
-    const { data: current, error: fetchError } = await getSupabaseClient()
-      .from('debts')
-      .select('*')
-      .eq('id', id)
-      .eq('user_id', userId)
-      .maybeSingle()
-    if (fetchError) {
-      throw fetchError
-    }
-    if (!current) {
-      throw new Error('Долг не найден')
-    }
-    const currentDebt = mapDebtRow(current as Record<string, unknown>)
-    const nextRemaining =
-      Math.max(0, Math.round((currentDebt.remaining_amount - amount) * 100) / 100)
-    const settled = nextRemaining <= 0
-    const { data, error } = await getSupabaseClient()
-      .from('debts')
-      .update({
-        remaining_amount: nextRemaining,
-        status: settled ? 'settled' : 'open',
-        settled_at: settled ? new Date().toISOString() : null,
-      })
-      .eq('id', id)
-      .eq('user_id', userId)
-      .select('*')
-      .single()
+    const { data, error } = await getSupabaseClient().rpc('debt_repay', {
+      p_debt_id: id,
+      p_amount: amount,
+    })
     if (error || !data) {
       throw error ?? new Error('Не удалось обновить долг')
     }

@@ -176,10 +176,21 @@ async function resolveAuthUser(
   return { id: authUser.id, email, hashedToken: link.data.properties.hashed_token }
 }
 
-async function upsertProfile(admin: SupabaseClient, authUserId: string, telegramUser: TelegramUser): Promise<void> {
+function generateIngestToken(): string {
+  const bytes = new Uint8Array(24)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function upsertProfile(
+  admin: SupabaseClient,
+  authUserId: string,
+  telegramUser: TelegramUser,
+  chatId: number,
+): Promise<void> {
   const { data: existing, error: profileError } = await admin
     .from('profiles')
-    .select('avatar_url')
+    .select('avatar_url, ingest_token')
     .eq('id', authUserId)
     .maybeSingle()
 
@@ -187,13 +198,20 @@ async function upsertProfile(admin: SupabaseClient, authUserId: string, telegram
     throw new HttpError(500, `Не удалось прочитать профиль: ${profileError.message}`)
   }
 
+  const existingIngestToken =
+    typeof existing?.ingest_token === 'string' && existing.ingest_token.trim().length > 0
+      ? existing.ingest_token
+      : null
+
   const { error } = await admin.from('profiles').upsert(
     {
       id: authUserId,
       telegram_id: telegramUser.id,
+      telegram_chat_id: chatId,
       username: telegramUser.username,
       first_name: telegramUser.firstName,
       avatar_url: existing?.avatar_url ?? null,
+      ...(existingIngestToken ? {} : { ingest_token: generateIngestToken() }),
     },
     { onConflict: 'id' },
   )
@@ -302,7 +320,7 @@ Deno.serve(async (req) => {
     }
 
     const { id: authUserId, hashedToken } = await resolveAuthUser(admin, start.user)
-    await upsertProfile(admin, authUserId, start.user)
+    await upsertProfile(admin, authUserId, start.user, start.chatId)
 
     const { data: otpData, error: otpError } = await getAuthClient().auth.verifyOtp({
       type: 'magiclink',

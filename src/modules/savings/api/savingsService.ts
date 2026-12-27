@@ -5,7 +5,7 @@
  */
 
 import { isSupabaseConfigured } from '@/shared/api/env'
-import { getFinanceAdapter } from '@/shared/api/financeAdapter'
+import { getFinanceAdapter, mapTransactionRow } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
 import { getSupabaseClient } from '@/shared/api/supabaseClient'
 import {
@@ -867,12 +867,43 @@ export const savingsService = {
       outgoing = findPairedOutgoing(goal, incoming, rows)
     }
 
+    const outflowPattern = deriveOutflowPattern(outgoing, goal)
+
+    if (isSupabaseConfigured()) {
+      const { data, error } = await getSupabaseClient().rpc('savings_confirm_calibration', {
+        p_goal_id: goal.id,
+        p_incoming_id: incoming.id,
+        p_outgoing_id: outgoing?.id ?? null,
+        p_match_card_mask: incoming.card_mask?.trim() || null,
+        p_match_outflow_pattern: outflowPattern,
+      })
+      if (error) {
+        throw error
+      }
+      const payload = (data ?? {}) as {
+        goal?: Record<string, unknown>
+        incoming?: Record<string, unknown>
+        outgoing?: Record<string, unknown> | null
+        savings_transaction?: Record<string, unknown>
+      }
+      if (!payload.goal || !payload.incoming || !payload.savings_transaction) {
+        throw new Error('Некорректный ответ savings_confirm_calibration')
+      }
+      notifyFinanceChanges()
+      return {
+        goal: mapGoalRow(payload.goal),
+        incoming: mapTransactionRow(payload.incoming),
+        outgoing: payload.outgoing ? mapTransactionRow(payload.outgoing) : null,
+        savingsTransaction: mapSavingsTxRow(payload.savings_transaction),
+      }
+    }
+
     const category = await ensureSavingsCategory()
     const adapter = getFinanceAdapter()
 
     const updatedGoal = await savingsService.updateGoal(goal.id, {
       match_card_mask: incoming.card_mask?.trim() || null,
-      match_outflow_pattern: deriveOutflowPattern(outgoing, goal),
+      match_outflow_pattern: outflowPattern,
       calibration_status: 'active',
     })
 

@@ -15,6 +15,11 @@ export function isDeclinedTransaction(transaction: TransactionFlags): boolean {
   return transaction.status === 'declined'
 }
 
+/** Проведённая операция: отсутствие статуса трактуется как posted для совместимости. */
+export function isPostedTransaction(transaction: TransactionFlags): boolean {
+  return transaction.status !== 'declined'
+}
+
 export function isSavingsLinkedTransaction(transaction: TransactionFlags): boolean {
   return Boolean(transaction.savings_goal_id)
 }
@@ -27,7 +32,7 @@ export function isSavingsIncomeTransaction(transaction: TransactionFlags): boole
 export function countsInIncome(transaction: TransactionFlags): boolean {
   return (
     transaction.kind === 'income' &&
-    !isDeclinedTransaction(transaction) &&
+    isPostedTransaction(transaction) &&
     !transaction.savings_goal_id &&
     transaction.exclude_from_bank_balance !== true
   )
@@ -37,7 +42,7 @@ export function countsInIncome(transaction: TransactionFlags): boolean {
 export function countsInExpense(transaction: TransactionFlags): boolean {
   return (
     transaction.kind === 'expense' &&
-    !isDeclinedTransaction(transaction) &&
+    isPostedTransaction(transaction) &&
     !transaction.savings_goal_id &&
     transaction.exclude_from_bank_balance !== true
   )
@@ -45,12 +50,12 @@ export function countsInExpense(transaction: TransactionFlags): boolean {
 
 /** Влияние на доступный баланс: входящие на копилку исключены, исходящие — уменьшают. */
 export function countsInAvailableBalance(transaction: TransactionFlags): boolean {
-  return !isDeclinedTransaction(transaction) && transaction.exclude_from_bank_balance !== true
+  return isPostedTransaction(transaction) && transaction.exclude_from_bank_balance !== true
 }
 
 /** Кандидат на снимок available_balance банка. */
 export function isBankBalanceSnapshotCandidate(transaction: TransactionFlags): boolean {
-  return !isDeclinedTransaction(transaction) && transaction.exclude_from_bank_balance !== true
+  return isPostedTransaction(transaction) && transaction.exclude_from_bank_balance !== true
 }
 
 export interface BalanceTransaction extends TransactionFlags {
@@ -100,7 +105,7 @@ function compareBalanceOrder(
 
 function isBalanceEligible(transaction: BalanceTransaction): boolean {
   return (
-    transaction.status === 'posted' &&
+    isPostedTransaction(transaction) &&
     transaction.exclude_from_bank_balance !== true
   )
 }
