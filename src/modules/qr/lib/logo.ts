@@ -142,6 +142,8 @@ export function saveStoredCustomLogo(dataUrl: string | null, userId?: string | n
   }
 }
 
+const MAX_BADGE_DATA_URL_LENGTH = 950_000
+
 function renderBadgeFromImage(image: HTMLImageElement): string | null {
   const width = image.naturalWidth || image.width
   const height = image.naturalHeight || image.height
@@ -202,7 +204,17 @@ function renderBadgeFromImage(image: HTMLImageElement): string | null {
     drawHeight,
   )
 
-  return badge.toDataURL('image/png')
+  const png = badge.toDataURL('image/png')
+  if (png.length <= MAX_BADGE_DATA_URL_LENGTH) {
+    return png
+  }
+
+  const webp = badge.toDataURL('image/webp', 0.88)
+  if (webp.startsWith('data:image/webp;base64,') && webp.length <= MAX_BADGE_DATA_URL_LENGTH) {
+    return webp
+  }
+
+  return badge.toDataURL('image/jpeg', 0.9)
 }
 
 async function buildLogoBadge(): Promise<string | null> {

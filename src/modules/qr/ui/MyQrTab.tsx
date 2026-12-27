@@ -161,7 +161,13 @@ export function MyQrTab({ draft, onBackToSplit }: MyQrTabProps) {
         }
         const nextProfileId = profile?.id ?? null
         setProfileId(nextProfileId)
-        setCustomLogo(readStoredCustomLogo(nextProfileId))
+        if (profile) {
+          const remoteLogo = profile.qr_logo_data_url ?? null
+          setCustomLogo(remoteLogo)
+          saveStoredCustomLogo(remoteLogo, nextProfileId)
+        } else {
+          setCustomLogo(readStoredCustomLogo(nextProfileId))
+        }
 
         if (!profile?.phone || userEditedPhoneRef.current) {
           return
@@ -309,14 +315,15 @@ export function MyQrTab({ draft, onBackToSplit }: MyQrTabProps) {
     setLogoError(null)
     try {
       const badgeDataUrl = await buildCustomLogoBadge(file)
-      const saved = saveStoredCustomLogo(badgeDataUrl, profileId)
-      if (!saved) {
-        setLogoError('Не удалось сохранить логотип в браузере (недостаточно памяти).')
-        return
-      }
+      saveStoredCustomLogo(badgeDataUrl, profileId)
       setCustomLogo(badgeDataUrl)
-      triggerHaptic('success')
-      showFeedback('Логотип обновлён', 'success')
+      try {
+        await getFinanceAdapter().updateProfile({ qr_logo_data_url: badgeDataUrl })
+        triggerHaptic('success')
+        showFeedback('Логотип обновлён и синхронизирован', 'success')
+      } catch {
+        setLogoError('Сохранено на этом устройстве, но не удалось синхронизировать с облаком.')
+      }
     } catch {
       setLogoError('Не удалось обработать изображение.')
     } finally {
@@ -324,12 +331,20 @@ export function MyQrTab({ draft, onBackToSplit }: MyQrTabProps) {
     }
   }
 
-  const handleResetLogo = () => {
+  const handleResetLogo = async () => {
+    setLogoBusy(true)
+    setLogoError(null)
     saveStoredCustomLogo(null, profileId)
     setCustomLogo(null)
-    setLogoError(null)
-    triggerHaptic('selection')
-    showFeedback('Возвращён стандартный логотип', 'success')
+    try {
+      await getFinanceAdapter().updateProfile({ qr_logo_data_url: null })
+      triggerHaptic('selection')
+      showFeedback('Возвращён стандартный логотип', 'success')
+    } catch {
+      setLogoError('Сброшено на этом устройстве, но не удалось синхронизировать с облаком.')
+    } finally {
+      setLogoBusy(false)
+    }
   }
 
   return (
@@ -455,7 +470,7 @@ export function MyQrTab({ draft, onBackToSplit }: MyQrTabProps) {
                     {customLogo ? 'Свой логотип' : 'Стандартный логотип'}
                   </p>
                   <p className="text-[12px] text-zinc-500">
-                    Сохраняется отдельно для вашего профиля
+                    Синхронизируется между вашими устройствами
                   </p>
                 </div>
               </div>

@@ -157,6 +157,10 @@ function mapProfileRow(row: Record<string, unknown>): DbProfile {
     username: typeof row.username === 'string' ? row.username : null,
     first_name: typeof row.first_name === 'string' ? row.first_name : null,
     avatar_url: typeof row.avatar_url === 'string' ? row.avatar_url : null,
+    qr_logo_data_url:
+      typeof row.qr_logo_data_url === 'string' && row.qr_logo_data_url.startsWith('data:image/')
+        ? row.qr_logo_data_url
+        : null,
     ingest_token: typeof row.ingest_token === 'string' ? row.ingest_token : '',
     initial_balance: Number.isFinite(parsedBalance) ? parsedBalance : 0,
     initial_balance_set: row.initial_balance_set === true,

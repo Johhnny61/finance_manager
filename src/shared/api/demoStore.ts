@@ -67,6 +67,7 @@ const DEFAULT_DEMO_PROFILE: DbProfile = {
   username: null,
   first_name: 'Demo',
   avatar_url: null,
+  qr_logo_data_url: null,
   ingest_token: '',
   initial_balance: 0,
   initial_balance_set: false,
@@ -149,6 +150,11 @@ export function getDemoProfile(): DbProfile {
     return {
       ...DEFAULT_DEMO_PROFILE,
       ...parsed,
+      qr_logo_data_url:
+        typeof parsed.qr_logo_data_url === 'string' &&
+        parsed.qr_logo_data_url.startsWith('data:image/')
+          ? parsed.qr_logo_data_url
+          : null,
       initial_balance:
         typeof parsed.initial_balance === 'number' && Number.isFinite(parsed.initial_balance)
           ? parsed.initial_balance

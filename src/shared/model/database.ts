@@ -70,6 +70,7 @@ export interface DbProfile {
   username: string | null
   first_name: string | null
   avatar_url: string | null
+  qr_logo_data_url: string | null
   ingest_token: string
   initial_balance: number
   initial_balance_set: boolean
@@ -84,6 +85,7 @@ export interface DbProfile {
 }
 
 export interface DbUpdateProfile {
+  qr_logo_data_url?: string | null
   initial_balance?: number
   initial_balance_set?: boolean
   hidden_category_ids?: string[]
