@@ -2,21 +2,23 @@
  * Карта файла:
  * - ItemizedSplitPanel — режим Б «Каждый платит за своё»:
  *   люди, tap-to-assign, drag & drop за ручку, голосовое распределение,
- *   разбивка qty > 1 и пропорциональный сервисный сбор
+ *   округление, статус «Оплатил», шаринг QR, запись в долги и общий текст в чат
  */
 
-import { Plus, RotateCcw, Users } from 'lucide-react'
+import { Loader2, Plus, RotateCcw, Share2, Users } from 'lucide-react'
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import type {
   FormEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
 import { triggerHaptic } from '@/lib/haptics'
+import { debtService } from '@/modules/debts'
+import { copyToClipboard } from '@/modules/qr/lib/clipboard'
 import { cn } from '@/shared/lib/cn'
 import { formatKgsPlain } from '@/shared/lib/formatters'
-import type { Receipt, SplitPerson } from '../model/types'
+import type { Receipt, RoundingMode, SplitPerson } from '../model/types'
 import { voiceAssignItems } from '../api/splitApi'
-import { computeItemizedTotals } from '../lib/calc'
+import { computeItemizedTotals, roundShareAmount } from '../lib/calc'
 import { createLocalId } from '../lib/ids'
 import {
   createInitialItemizedState,
@@ -27,6 +29,7 @@ import {
   saveRecentFriend,
   saveRecentFriends,
 } from '../lib/recentFriends'
+import { shareQuickElqrCard, shareSplitSummary } from '../lib/shareSummary'
 import { nameKey, normalizeDisplayName } from '../lib/values'
 import { ItemCard } from './ItemCard'
 import { PersonCard } from './PersonCard'
@@ -34,6 +37,7 @@ import { VoiceAssignPanel } from './VoiceAssignPanel'
 
 interface ItemizedSplitPanelProps {
   receipt: Receipt
+  rounding: RoundingMode
   onShowQr: (amount: number, comment?: string) => void
 }
 
@@ -51,7 +55,17 @@ interface DragState {
   targetPersonId: string | null
 }
 
-export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProps) {
+function toggleSetValue(set: Set<string>, id: string): Set<string> {
+  const next = new Set(set)
+  if (next.has(id)) {
+    next.delete(id)
+  } else {
+    next.add(id)
+  }
+  return next
+}
+
+export function ItemizedSplitPanel({ receipt, rounding, onShowQr }: ItemizedSplitPanelProps) {
   const [state, dispatch] = useReducer(
     itemizedReducer,
     receipt,
@@ -65,6 +79,13 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
   const [armed, setArmed] = useState<ArmedDrag | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [shownPersonIds, setShownPersonIds] = useState<Set<string>>(() => new Set())
+  const [paidPersonIds, setPaidPersonIds] = useState<Set<string>>(() => new Set())
+  const [debtSavedPersonIds, setDebtSavedPersonIds] = useState<Set<string>>(() => new Set())
+  const [copiedPersonId, setCopiedPersonId] = useState<string | null>(null)
+  const [sharingPersonId, setSharingPersonId] = useState<string | null>(null)
+  const [savingDebtPersonId, setSavingDebtPersonId] = useState<string | null>(null)
+  const [sharingSummary, setSharingSummary] = useState(false)
+  const [feedback, setFeedback] = useState<string | null>(null)
 
   const { people, items, assignments } = state
 
@@ -74,9 +95,35 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
   )
 
   const dueByPerson = useMemo(
-    () => new Map(totals.dues.map((entry) => [entry.person.id, entry])),
-    [totals],
+    () =>
+      new Map(
+        totals.dues.map((entry) => [
+          entry.person.id,
+          { ...entry, due: roundShareAmount(entry.due, rounding) },
+        ]),
+      ),
+    [totals, rounding],
   )
+
+  const paidTotal = useMemo(() => {
+    let sum = 0
+    for (const person of people) {
+      if (paidPersonIds.has(person.id)) {
+        sum += dueByPerson.get(person.id)?.due ?? 0
+      }
+    }
+    return sum
+  }, [people, paidPersonIds, dueByPerson])
+
+  const remainingTotal = useMemo(() => {
+    let sum = 0
+    for (const person of people) {
+      if (!paidPersonIds.has(person.id)) {
+        sum += dueByPerson.get(person.id)?.due ?? 0
+      }
+    }
+    return sum
+  }, [people, paidPersonIds, dueByPerson])
 
   const personNameById = useMemo(
     () => new Map(people.map((person) => [person.id, person.name])),
@@ -313,6 +360,96 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
     onShowQr(due, `${restaurantLabel} — ${person.name}`)
   }
 
+  const copyPersonAmount = async (person: SplitPerson) => {
+    const due = dueByPerson.get(person.id)?.due ?? 0
+    if (due <= 0) {
+      return
+    }
+    const value = Number.isInteger(due) ? String(due) : due.toFixed(2).replace('.', ',')
+    const ok = await copyToClipboard(value)
+    if (!ok) {
+      return
+    }
+    triggerHaptic('selection')
+    setCopiedPersonId(person.id)
+    window.setTimeout(() => {
+      setCopiedPersonId((current) => (current === person.id ? null : current))
+    }, 1500)
+  }
+
+  const shareQrForPerson = async (person: SplitPerson) => {
+    const due = dueByPerson.get(person.id)?.due ?? 0
+    if (due <= 0 || sharingPersonId !== null) {
+      return
+    }
+    setSharingPersonId(person.id)
+    setFeedback(null)
+    try {
+      const result = await shareQuickElqrCard(due)
+      if (result !== 'cancelled') {
+        setShownPersonIds((current) => new Set(current).add(person.id))
+        triggerHaptic('success')
+      }
+    } catch {
+      setFeedback('Не удалось подготовить карточку QR')
+    } finally {
+      setSharingPersonId(null)
+    }
+  }
+
+  const saveDebtForPerson = async (person: SplitPerson) => {
+    const due = dueByPerson.get(person.id)?.due ?? 0
+    if (due <= 0 || savingDebtPersonId !== null || debtSavedPersonIds.has(person.id)) {
+      return
+    }
+    setSavingDebtPersonId(person.id)
+    setFeedback(null)
+    try {
+      await debtService.create({
+        person_name: person.name,
+        amount: due,
+        direction: 'owed_to_me',
+        note: `Сплит: ${restaurantLabel}`,
+      })
+      setDebtSavedPersonIds((current) => new Set(current).add(person.id))
+      triggerHaptic('success')
+      setFeedback(`Долг для ${person.name} сохранён`)
+    } catch (cause) {
+      setFeedback(cause instanceof Error ? cause.message : 'Не удалось сохранить долг')
+    } finally {
+      setSavingDebtPersonId(null)
+    }
+  }
+
+  const handleShareSummary = async () => {
+    if (sharingSummary) {
+      return
+    }
+    setSharingSummary(true)
+    setFeedback(null)
+    try {
+      const result = await shareSplitSummary({
+        restaurant: restaurantLabel,
+        total: totals.total,
+        entries: people.map((person) => ({
+          name: person.name,
+          amount: dueByPerson.get(person.id)?.due ?? 0,
+          paid: paidPersonIds.has(person.id),
+        })),
+      })
+      if (result === 'shared') {
+        triggerHaptic('success')
+      } else if (result === 'copied') {
+        triggerHaptic('success')
+        setFeedback('Итог с ссылками скопирован')
+      } else {
+        setFeedback('Не удалось скопировать итог')
+      }
+    } finally {
+      setSharingSummary(false)
+    }
+  }
+
   const handleVoiceCommand = async (command: string) => {
     const result = await voiceAssignItems({
       items,
@@ -348,12 +485,47 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
             </p>
           </div>
         </div>
+        {totals.tips > 0 || totals.discount > 0 ? (
+          <p className="mt-1.5 text-[12px] text-zinc-400">
+            {totals.tips > 0 ? `Чаевые: +${formatKgsPlain(totals.tips)}` : ''}
+            {totals.tips > 0 && totals.discount > 0 ? ' · ' : ''}
+            {totals.discount > 0 ? `Скидка: −${formatKgsPlain(totals.discount)}` : ''}
+          </p>
+        ) : null}
         <p className="mt-2 text-[12px] leading-snug text-zinc-500">
-          Сбор распределяется пропорционально сумме позиций каждого.
+          Сбор, скидка и чаевые распределяются пропорционально.
           {unassignedCount > 0
             ? ` Не распределено позиций: ${unassignedCount}.`
             : ' Все позиции распределены.'}
         </p>
+
+        {paidTotal > 0 ? (
+          <p className="mt-1.5 text-[12px] text-emerald-400">
+            Оплачено: {formatKgsPlain(paidTotal)} · осталось: {formatKgsPlain(remainingTotal)}
+          </p>
+        ) : null}
+
+        {people.length > 0 ? (
+          <button
+            type="button"
+            onClick={handleShareSummary}
+            disabled={sharingSummary}
+            className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-2xl bg-zinc-800 text-[13px] font-semibold text-zinc-100 transition-transform duration-150 active:scale-[0.98] disabled:opacity-40"
+          >
+            {sharingSummary ? (
+              <Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Share2 size={15} />
+            )}
+            Поделиться итогом в чат
+          </button>
+        ) : null}
+
+        {feedback ? (
+          <p className="mt-2 text-center text-[12px] text-emerald-400" aria-live="polite">
+            {feedback}
+          </p>
+        ) : null}
       </section>
 
       <div className="flex items-center justify-between gap-2 px-1">
@@ -467,10 +639,22 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
                 isDropTarget={drag?.targetPersonId === person.id}
                 isSelectable={selectedItemId !== null}
                 qrShown={shownPersonIds.has(person.id)}
+                paid={paidPersonIds.has(person.id)}
+                copied={copiedPersonId === person.id}
+                debtSaved={debtSavedPersonIds.has(person.id)}
+                sharingQr={sharingPersonId === person.id}
+                savingDebt={savingDebtPersonId === person.id}
                 onTap={() => handlePersonTap(person.id)}
                 onRemove={() => removePerson(person.id)}
                 onRemoveItem={(itemId) => removeShare(itemId, person.id)}
                 onShowQr={() => showQrForPerson(person)}
+                onCopyAmount={() => void copyPersonAmount(person)}
+                onTogglePaid={() => {
+                  setPaidPersonIds((current) => toggleSetValue(current, person.id))
+                  triggerHaptic('selection')
+                }}
+                onShareQr={() => void shareQrForPerson(person)}
+                onSaveDebt={() => void saveDebtForPerson(person)}
               />
             )
           })

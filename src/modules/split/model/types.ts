@@ -18,8 +18,14 @@ export interface Receipt {
   items: ReceiptItem[]
   service_fee_percent: number
   service_fee_amount: number
+  discount_percent?: number
+  discount_amount?: number
+  tips_percent?: number
+  tips_amount?: number
   total: number
 }
+
+export type RoundingMode = 'exact' | 'unit' | 'ten'
 
 export interface PersonShare {
   person: string

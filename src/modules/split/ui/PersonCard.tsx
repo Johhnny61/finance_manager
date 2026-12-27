@@ -1,11 +1,21 @@
 /**
  * Карта файла:
  * - PersonCard — карточка участника режима Б: имя, назначенные позиции,
- *   сумма к оплате с сервисным сбором, QR и удаление
+ *   сумма с копированием по тапу, QR, шаринг QR, статус «Оплатил» и запись в долги
  * - data-person-id используется drag & drop для поиска цели
  */
 
-import { Check, QrCode, Trash2, X } from 'lucide-react'
+import {
+  Check,
+  CheckCircle2,
+  Circle,
+  Loader2,
+  QrCode,
+  Share2,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { formatKgsPlain } from '@/shared/lib/formatters'
 import { cn } from '@/shared/lib/cn'
 import type { SplitPerson } from '../model/types'
@@ -22,10 +32,19 @@ interface PersonCardProps {
   isDropTarget: boolean
   isSelectable: boolean
   qrShown?: boolean
+  paid?: boolean
+  copied?: boolean
+  debtSaved?: boolean
+  sharingQr?: boolean
+  savingDebt?: boolean
   onTap: () => void
   onRemove: () => void
   onRemoveItem: (itemId: string) => void
   onShowQr: () => void
+  onCopyAmount?: () => void
+  onTogglePaid?: () => void
+  onShareQr?: () => void
+  onSaveDebt?: () => void
 }
 
 export function PersonCard({
@@ -35,10 +54,19 @@ export function PersonCard({
   isDropTarget,
   isSelectable,
   qrShown = false,
+  paid = false,
+  copied = false,
+  debtSaved = false,
+  sharingQr = false,
+  savingDebt = false,
   onTap,
   onRemove,
   onRemoveItem,
   onShowQr,
+  onCopyAmount,
+  onTogglePaid,
+  onShareQr,
+  onSaveDebt,
 }: PersonCardProps) {
   return (
     <section
@@ -50,7 +78,9 @@ export function PersonCard({
           ? 'border-sky-400 bg-sky-500/10 ring-2 ring-sky-400/40'
           : isSelectable
             ? 'cursor-pointer border-emerald-400/40 ring-2 ring-emerald-400/20'
-            : 'border-transparent',
+            : paid
+              ? 'border-emerald-500/35'
+              : 'border-transparent',
       )}
     >
       <div className="flex items-start gap-2">
@@ -70,6 +100,7 @@ export function PersonCard({
             {assignedItems.length > 0
               ? `${assignedItems.length} поз.`
               : 'Ничего не выбрано'}
+            {paid ? ' · оплачено' : ''}
           </p>
         </button>
 
@@ -94,7 +125,22 @@ export function PersonCard({
 
       <div className="mt-2 flex items-baseline justify-between gap-3">
         <span className="text-[12px] text-zinc-500">К оплате</span>
-        <span className="text-[20px] font-bold tabular-nums">{formatKgsPlain(due)}</span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            onCopyAmount?.()
+          }}
+          disabled={due <= 0 || !onCopyAmount}
+          title="Нажмите, чтобы скопировать сумму"
+          className="text-right text-[20px] font-bold tabular-nums text-white transition-opacity active:opacity-60 disabled:opacity-60"
+        >
+          {copied ? (
+            <span className="text-[14px] font-semibold text-emerald-400">Скопировано</span>
+          ) : (
+            formatKgsPlain(due)
+          )}
+        </button>
       </div>
 
       {assignedItems.length > 0 ? (
@@ -117,30 +163,93 @@ export function PersonCard({
         </div>
       ) : null}
 
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation()
-          onShowQr()
-        }}
-        disabled={due <= 0}
-        className={cn(
-          'mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold transition-transform duration-150 active:scale-[0.98] disabled:opacity-30',
-          qrShown ? 'bg-zinc-800 text-zinc-100' : 'bg-white text-black',
-        )}
-      >
-        {qrShown ? (
-          <>
-            <Check size={16} className="text-emerald-400" />
-            QR показан · Показать снова
-          </>
-        ) : (
-          <>
-            <QrCode size={16} />
-            QR на оплату
-          </>
-        )}
-      </button>
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            onShowQr()
+          }}
+          disabled={due <= 0}
+          className={cn(
+            'flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold transition-transform duration-150 active:scale-[0.98] disabled:opacity-30',
+            qrShown ? 'bg-zinc-800 text-zinc-100' : 'bg-white text-black',
+          )}
+        >
+          {qrShown ? (
+            <>
+              <Check size={16} className="text-emerald-400" />
+              QR показан
+            </>
+          ) : (
+            <>
+              <QrCode size={16} />
+              QR на оплату
+            </>
+          )}
+        </button>
+
+        {onShareQr ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              onShareQr()
+            }}
+            disabled={due <= 0 || sharingQr}
+            aria-label={`Поделиться QR для ${person.name}`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-800 text-zinc-200 transition-transform duration-150 active:scale-[0.95] disabled:opacity-30"
+          >
+            {sharingQr ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
+          </button>
+        ) : null}
+      </div>
+
+      {onTogglePaid || onSaveDebt ? (
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {onTogglePaid ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                onTogglePaid()
+              }}
+              disabled={due <= 0}
+              className={cn(
+                'flex h-9 items-center justify-center gap-1.5 rounded-xl text-[12px] font-semibold transition-transform duration-150 active:scale-[0.97] disabled:opacity-30',
+                paid ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-800/70 text-zinc-300',
+              )}
+            >
+              {paid ? <CheckCircle2 size={14} /> : <Circle size={14} />}
+              {paid ? 'Оплачено' : 'Оплатил'}
+            </button>
+          ) : null}
+
+          {onSaveDebt ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                onSaveDebt()
+              }}
+              disabled={due <= 0 || debtSaved || savingDebt}
+              className={cn(
+                'flex h-9 items-center justify-center gap-1.5 rounded-xl text-[12px] font-semibold transition-transform duration-150 active:scale-[0.97] disabled:opacity-40',
+                debtSaved ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-800/70 text-zinc-300',
+              )}
+            >
+              {savingDebt ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : debtSaved ? (
+                <Check size={14} />
+              ) : (
+                <UserPlus size={14} />
+              )}
+              {debtSaved ? 'В долгах' : 'В долг'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   )
 }

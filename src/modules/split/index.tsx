@@ -1,18 +1,20 @@
 /**
  * Карта файла:
  * - SplitReceiptTab — вкладка «Сплит чека»: фото/галерея, сжатие, Gemini Vision,
- *   ручной fallback и два режима деления (поровну / каждый за своё)
+ *   ручной fallback, автосохранение черновика, округление долей и два режима деления
  * - onShowQr(amount, comment) открывает генератор QR на вкладке «Мой QR»
  */
 
 import { Camera, ImagePlus, Loader2, Pencil, Sparkles } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { triggerHaptic } from '@/lib/haptics'
 import { isSupabaseConfigured } from '@/shared/api/env'
+import { cn } from '@/shared/lib/cn'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
-import type { Receipt, ReceiptBusyState, SplitMode } from './model/types'
+import type { Receipt, ReceiptBusyState, RoundingMode, SplitMode } from './model/types'
 import { analyzeReceiptImage } from './api/splitApi'
+import { clearSplitDraft, loadSplitDraft, saveSplitDraft } from './lib/draftStorage'
 import { compressImageFile } from './lib/image'
 import { EqualSplitPanel } from './ui/EqualSplitPanel'
 import { ItemizedSplitPanel } from './ui/ItemizedSplitPanel'
@@ -28,10 +30,18 @@ const MODE_OPTIONS: ReadonlyArray<{ value: SplitMode; label: string }> = [
   { value: 'itemized', label: 'Каждый платит за своё' },
 ]
 
+const ROUNDING_OPTIONS: ReadonlyArray<{ value: RoundingMode; label: string }> = [
+  { value: 'exact', label: 'Точно' },
+  { value: 'unit', label: 'До 1 сом' },
+  { value: 'ten', label: 'До 10 сом' },
+]
+
 export function SplitReceiptTab({ onShowQr }: SplitReceiptTabProps) {
-  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const [initialDraft] = useState(() => loadSplitDraft())
+  const [receipt, setReceipt] = useState<Receipt | null>(initialDraft?.receipt ?? null)
   const [receiptKey, setReceiptKey] = useState(0)
-  const [mode, setMode] = useState<SplitMode>('equal')
+  const [mode, setMode] = useState<SplitMode>(initialDraft?.mode ?? 'equal')
+  const [rounding, setRounding] = useState<RoundingMode>(initialDraft?.rounding ?? 'exact')
   const [manual, setManual] = useState(false)
   const [busy, setBusy] = useState<ReceiptBusyState>(null)
   const [error, setError] = useState<string | null>(null)
@@ -41,6 +51,13 @@ export function SplitReceiptTab({ onShowQr }: SplitReceiptTabProps) {
   const galleryInputRef = useRef<HTMLInputElement | null>(null)
 
   const demoMode = !isSupabaseConfigured()
+
+  useEffect(() => {
+    if (!receipt) {
+      return
+    }
+    saveSplitDraft({ receipt, mode, rounding })
+  }, [receipt, mode, rounding])
 
   const handleFile = async (file: File) => {
     if (busy) {
@@ -94,12 +111,18 @@ export function SplitReceiptTab({ onShowQr }: SplitReceiptTabProps) {
     setMode('equal')
   }
 
+  const handleUpdateReceipt = (nextReceipt: Receipt) => {
+    setReceipt(nextReceipt)
+  }
+
   const resetReceipt = () => {
+    clearSplitDraft()
     setReceipt(null)
     setPreviewUrl(null)
     setError(null)
     setManual(false)
     setMode('equal')
+    setRounding('exact')
     setReceiptKey((current) => current + 1)
     triggerHaptic('light')
   }
@@ -111,29 +134,55 @@ export function SplitReceiptTab({ onShowQr }: SplitReceiptTabProps) {
           receipt={receipt}
           previewUrl={previewUrl}
           onChangeReceipt={resetReceipt}
+          onUpdateReceipt={handleUpdateReceipt}
         />
 
-        <div>
-          <p className="mb-2 px-1 text-[13px] font-medium text-zinc-500">
-            Как делим?
-          </p>
-          <SegmentedControl
-            value={mode}
-            options={MODE_OPTIONS}
-            onChange={setMode}
-            compact
-          />
-          <p className="mt-2 px-1 text-[11px] leading-snug text-zinc-600">
-            {mode === 'equal'
-              ? 'Сумма чека с сервисным сбором делится на всех участников.'
-              : 'Каждый платит за свои позиции плюс пропорциональный сервисный сбор.'}
-          </p>
+        <div className="space-y-2.5">
+          <div>
+            <p className="mb-2 px-1 text-[13px] font-medium text-zinc-500">
+              Как делим?
+            </p>
+            <SegmentedControl
+              value={mode}
+              options={MODE_OPTIONS}
+              onChange={setMode}
+              compact
+            />
+            <p className="mt-2 px-1 text-[11px] leading-snug text-zinc-600">
+              {mode === 'equal'
+                ? 'Сумма чека с учётом сбора, скидки и чаевых делится на всех.'
+                : 'Каждый платит за свои позиции плюс пропорциональные сбор, скидку и чаевые.'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="px-1 text-[11px] text-zinc-500">Округление:</span>
+            {ROUNDING_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  setRounding(option.value)
+                  triggerHaptic('selection')
+                }}
+                className={cn(
+                  'h-8 rounded-full px-3 text-[12px] font-medium transition-colors',
+                  rounding === option.value
+                    ? 'bg-white text-black'
+                    : 'bg-zinc-900 text-zinc-400',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className={mode === 'equal' ? 'block' : 'hidden'}>
           <EqualSplitPanel
             key={`equal-${receiptKey}`}
             receipt={receipt}
+            rounding={rounding}
             onShowQr={onShowQr}
           />
         </div>
@@ -142,6 +191,7 @@ export function SplitReceiptTab({ onShowQr }: SplitReceiptTabProps) {
           <ItemizedSplitPanel
             key={`itemized-${receiptKey}`}
             receipt={receipt}
+            rounding={rounding}
             onShowQr={onShowQr}
           />
         </div>
