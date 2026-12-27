@@ -6,6 +6,10 @@
   --color-oled: #000000;
   --color-sheet: #0a0a0a;
   --color-card: #18181b;
+  --color-surface: #18181b;
+  --color-surface-raised: #27272a;
+  --color-border-subtle: rgb(255 255 255 / 0.06);
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 :root {
@@ -131,22 +135,54 @@ input[type='datetime-local']::-webkit-date-and-time-value {
   animation: pin-shake 0.4s ease;
 }
 
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgb(39 39 42 / 0.78) 25%,
+    rgb(63 63 70 / 0.68) 50%,
+    rgb(39 39 42 / 0.78) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
 @keyframes tab-page-enter {
   from {
     opacity: 0;
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .tab-page-transition {
-  animation: tab-page-enter 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: tab-page-enter 220ms var(--ease-ios);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-page-transition {
+  .tab-page-transition,
+  .animate-pin-shake,
+  .skeleton-shimmer,
+  .odo-token--entering,
+  .odo-token--exiting {
     animation: none;
+  }
+
+  .odo-track,
+  .odo-token,
+  .odo-sign-glyph {
+    transition: none;
   }
 }
 

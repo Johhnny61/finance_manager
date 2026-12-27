@@ -48,7 +48,7 @@ export function SavingsGoalPage() {
   const [goal, setGoal] = useState<DbSavingsGoal | null>(null)
   const [profile, setProfile] = useState<DbProfile | null>(null)
   const [history, setHistory] = useState<DbSavingsTransaction[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(Boolean(id))
   const [error, setError] = useState('')
   const [tab, setTab] = useState<GoalTab>('overview')
   const [topupOpen, setTopupOpen] = useState(false)
@@ -62,32 +62,6 @@ export function SavingsGoalPage() {
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsError, setSettingsError] = useState('')
   const [settingsNotice, setSettingsNotice] = useState('')
-
-  const reloadGoal = useCallback(async () => {
-    if (!id) {
-      setLoading(false)
-      return
-    }
-    try {
-      const next = await savingsService.getGoal(id)
-      if (!next) {
-        setGoal(null)
-        setError('Копилка не найдена')
-      } else {
-        setGoal(next)
-        setForm((current) =>
-          current.initializedForId === next.id ? current : buildGoalForm(next),
-        )
-        setError('')
-      }
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Не удалось загрузить копилку',
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [id])
 
   const reloadHistory = useCallback(async () => {
     if (!id) {
@@ -111,17 +85,58 @@ export function SavingsGoalPage() {
         }
       })
       .catch(() => undefined)
-    void reloadGoal()
-    void reloadHistory()
-    const unsubscribe = subscribeFinanceChanges(() => {
-      void reloadGoal()
-      void reloadHistory()
-    })
+
+    const loadAll = () => {
+      if (!id) {
+        return
+      }
+      void savingsService
+        .getGoal(id)
+        .then((next) => {
+          if (!active) {
+            return
+          }
+          if (!next) {
+            setGoal(null)
+            setError('Копилка не найдена')
+          } else {
+            setGoal(next)
+            setForm((current) =>
+              current.initializedForId === next.id ? current : buildGoalForm(next),
+            )
+            setError('')
+          }
+        })
+        .catch((caught) => {
+          if (active) {
+            setError(
+              caught instanceof Error ? caught.message : 'Не удалось загрузить копилку',
+            )
+          }
+        })
+        .finally(() => {
+          if (active) {
+            setLoading(false)
+          }
+        })
+
+      void savingsService
+        .listTransactions(id)
+        .then((rows) => {
+          if (active) {
+            setHistory(rows)
+          }
+        })
+        .catch(() => undefined)
+    }
+
+    loadAll()
+    const unsubscribe = subscribeFinanceChanges(loadAll)
     return () => {
       active = false
       unsubscribe()
     }
-  }, [reloadGoal, reloadHistory])
+  }, [id])
 
   const shouldAutoOpenTopup = Boolean(goal && searchParams.get('topup') === '1')
   const effectiveTopupOpen = topupOpen || shouldAutoOpenTopup

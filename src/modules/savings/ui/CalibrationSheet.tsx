@@ -3,7 +3,7 @@
  * - CalibrationSheet — шторка перекалибровки автоучёта на экране копилки
  */
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { DbSavingsGoal } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { CalibrationPanel } from './CalibrationPanel'
@@ -17,11 +17,9 @@ interface CalibrationSheetProps {
 export function CalibrationSheet({ goal, onClose, onUpdated }: CalibrationSheetProps) {
   const [shownGoal, setShownGoal] = useState<DbSavingsGoal | null>(goal)
 
-  useEffect(() => {
-    if (goal) {
-      setShownGoal(goal)
-    }
-  }, [goal])
+  if (goal && goal !== shownGoal) {
+    setShownGoal(goal)
+  }
 
   const active = goal ?? shownGoal
   if (!active) {

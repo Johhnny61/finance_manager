@@ -161,7 +161,7 @@ export function BottomNavbar() {
         <span
           aria-hidden="true"
           className={cn(
-            'pointer-events-none absolute inset-y-1.5 left-1.5 rounded-full bg-white/10 transition-transform duration-300 ease-out',
+            'pointer-events-none absolute inset-y-1.5 left-1.5 rounded-full bg-white/10 transition-[transform,opacity] duration-300 [transition-timing-function:var(--ease-ios)]',
             !pillVisible && 'opacity-0',
           )}
           style={{

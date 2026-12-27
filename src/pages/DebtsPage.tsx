@@ -174,11 +174,34 @@ export function DebtsPage() {
   }, [])
 
   useEffect(() => {
-    void reload()
-    return subscribeFinanceChanges(() => {
-      void reload()
-    })
-  }, [reload])
+    let active = true
+    const load = () => {
+      void debtService
+        .list()
+        .then((rows) => {
+          if (active) {
+            setDebts(rows)
+            setError('')
+          }
+        })
+        .catch((caught) => {
+          if (active) {
+            setError(caught instanceof Error ? caught.message : 'Не удалось загрузить долги')
+          }
+        })
+        .finally(() => {
+          if (active) {
+            setLoading(false)
+          }
+        })
+    }
+    load()
+    const unsubscribe = subscribeFinanceChanges(load)
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
 
   const openDebts = useMemo(
     () => debts.filter((debt) => debt.status === 'open'),

@@ -4,10 +4,12 @@ import { cn } from '@/shared/lib/cn'
 interface FadeInProps {
   children: ReactNode
   className?: string
+  /** Необязательная задержка в миллисекундах для каскадного появления. */
+  delay?: number
 }
 
-/** Мягкое появление контента: лёгкий сдвиг вверх и fade за 200 мс. */
-export function FadeIn({ children, className }: FadeInProps) {
+/** Мягкое появление контента: лёгкий сдвиг вверх и fade за 220 мс. */
+export function FadeIn({ children, className, delay = 0 }: FadeInProps) {
   const [shown, setShown] = useState(false)
 
   useEffect(() => {
@@ -22,10 +24,11 @@ export function FadeIn({ children, className }: FadeInProps) {
   return (
     <div
       className={cn(
-        'transition-all duration-200 ease-out',
-        shown ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
+        'transition-[opacity,transform] duration-[220ms] [transition-timing-function:var(--ease-ios)]',
+        shown ? 'translate-y-0 opacity-100' : 'translate-y-1.5 opacity-0',
         className,
       )}
+      style={delay > 0 ? { transitionDelay: `${delay}ms` } : undefined}
     >
       {children}
     </div>

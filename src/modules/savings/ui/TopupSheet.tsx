@@ -57,9 +57,11 @@ export function SavingsTopupSheet({
   const [shownGoal, setShownGoal] = useState<DbSavingsGoal | null>(goal)
   const [amountText, setAmountText] = useState('')
   const [sourceBank, setSourceBank] = useState<DbBankId>('mbank')
-  const [link, setLink] = useState('')
-  const [building, setBuilding] = useState(false)
-  const [qrError, setQrError] = useState('')
+  const [qrState, setQrState] = useState<{
+    key: string
+    link: string
+    error: string
+  } | null>(null)
   const [error, setError] = useState('')
   const [applying, setApplying] = useState(false)
   const [qrBusy, setQrBusy] = useState(false)
@@ -85,27 +87,22 @@ export function SavingsTopupSheet({
     [],
   )
 
-  useEffect(() => {
-    if (!goal) {
-      return
+  const [prevGoalKey, setPrevGoalKey] = useState<string | null>(null)
+  const goalKey = goal ? `${goal.id}:${primaryBank}` : null
+  if (goalKey !== prevGoalKey) {
+    setPrevGoalKey(goalKey)
+    if (goal) {
+      setShownGoal(goal)
+      setAmountText('')
+      setSourceBank(resolveSourceBank(goal, primaryBank))
+      setQrState(null)
+      setError('')
+      setApplying(false)
+      setQrBusy(false)
+      setQrNotice('')
+      setQrPreviewUrl(null)
     }
-    setShownGoal(goal)
-    setAmountText('')
-    setSourceBank(resolveSourceBank(goal, primaryBank))
-    setLink('')
-    setBuilding(false)
-    setQrError('')
-    setError('')
-    setApplying(false)
-    setQrBusy(false)
-    setQrNotice('')
-    clearQrPreview()
-  }, [goal, primaryBank])
-
-  useEffect(() => {
-    setQrNotice('')
-    clearQrPreview()
-  }, [link])
+  }
 
   const active = goal ?? shownGoal
   const amount = useMemo(() => parseAmountText(amountText), [amountText])
@@ -131,16 +128,16 @@ export function SavingsTopupSheet({
     [active],
   )
 
+  const qrRequestKey =
+    active && amount > 0 && sourceBank !== active.storage_bank
+      ? `${active.storage_bank}:${sourceBank}:${active.account_number}:${active.recipient_name}:${amount}`
+      : null
+
   useEffect(() => {
-    if (!active || amount <= 0 || sourceBank === active.storage_bank) {
-      setLink('')
-      setBuilding(false)
-      setQrError('')
+    if (!active || !qrRequestKey) {
       return
     }
     let cancelled = false
-    setBuilding(true)
-    setLink('')
     void buildSavingsTopupPayload({
       storageBank: active.storage_bank,
       topupBank: sourceBank,
@@ -149,27 +146,46 @@ export function SavingsTopupSheet({
       amount,
     })
       .then((result) => {
-        if (cancelled) {
-          return
+        if (!cancelled) {
+          setQrState({ key: qrRequestKey, link: result, error: '' })
         }
-        setLink(result)
-        setQrError('')
-        setBuilding(false)
       })
       .catch((caught) => {
-        if (cancelled) {
-          return
+        if (!cancelled) {
+          setQrState({
+            key: qrRequestKey,
+            link: '',
+            error:
+              caught instanceof Error
+                ? caught.message
+                : 'Не удалось собрать QR для пополнения',
+          })
         }
-        setLink('')
-        setQrError(
-          caught instanceof Error ? caught.message : 'Не удалось собрать QR для пополнения',
-        )
-        setBuilding(false)
       })
     return () => {
       cancelled = true
     }
-  }, [active, amount, sourceBank])
+  }, [active, amount, qrRequestKey, sourceBank])
+
+  const link = qrRequestKey && qrState?.key === qrRequestKey ? qrState.link : ''
+  const qrError = qrRequestKey && qrState?.key === qrRequestKey ? qrState.error : ''
+  const building = Boolean(qrRequestKey && qrState?.key !== qrRequestKey)
+
+  const [prevLink, setPrevLink] = useState('')
+  if (link !== prevLink) {
+    setPrevLink(link)
+    setQrNotice('')
+    setQrPreviewUrl(null)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (qrPreviewUrlRef.current) {
+        URL.revokeObjectURL(qrPreviewUrlRef.current)
+        qrPreviewUrlRef.current = null
+      }
+    }
+  }, [link])
 
   const applyDeposit = async () => {
     if (!active || amount <= 0 || applying) {

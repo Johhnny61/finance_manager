@@ -4,7 +4,7 @@
  */
 
 import { CalendarDays, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { RollingNumber } from '@/components/ui/RollingNumber'
 import { MonthSwitcher } from '@/modules/analytics'
 import { useCategories } from '@/modules/categories'
@@ -50,18 +50,11 @@ export function HistoryPage() {
   const { transactions, loading } = useTransactionJournal()
   const trackedBanks = useTrackedBanks()
 
-  useEffect(() => {
+  const activeSelected = useMemo(() => {
     if (!selected) {
-      return
+      return null
     }
-    const fresh = transactions.find((transaction) => transaction.id === selected.id)
-    if (
-      fresh &&
-      (fresh.category_id !== selected.category_id ||
-        fresh.category_name !== selected.category_name)
-    ) {
-      setSelected(fresh)
-    }
+    return transactions.find((transaction) => transaction.id === selected.id) ?? selected
   }, [selected, transactions])
 
   const categoryById = useMemo(
@@ -363,7 +356,7 @@ export function HistoryPage() {
       />
 
       <TransactionEditSheet
-        transaction={selected}
+        transaction={activeSelected}
         categories={categories}
         onClose={() => {
           setSelected(null)

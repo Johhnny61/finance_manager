@@ -14,14 +14,11 @@ export function useMonthlySummary(year: number, month: number): {
 } {
   const queryKey = `${year}-${month}`
   const [state, setState] = useState<SummaryState>({ key: '', summary: null })
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
     let inFlight = false
     let pending = false
-
-    setLoading(true)
 
     const load = async () => {
       if (inFlight) {
@@ -33,12 +30,10 @@ export function useMonthlySummary(year: number, month: number): {
         const next = await analyticsService.getMonthlySummary(year, month)
         if (active) {
           setState({ key: queryKey, summary: next })
-          setLoading(false)
         }
       } catch {
         if (active) {
           setState({ key: queryKey, summary: null })
-          setLoading(false)
         }
       } finally {
         inFlight = false
@@ -63,6 +58,6 @@ export function useMonthlySummary(year: number, month: number): {
   const matches = state.key === queryKey
   return {
     summary: matches ? state.summary : null,
-    loading: loading || !matches,
+    loading: !matches,
   }
 }

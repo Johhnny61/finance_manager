@@ -4,7 +4,7 @@
  */
 
 import { Loader2 } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import type { DbProfile } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
@@ -50,14 +50,15 @@ export function BalanceSheet({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (!open) {
-      return
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setAmount(mode === 'edit' ? String(initialBalance) : '')
+      setSaving(false)
+      setError('')
     }
-    setAmount(mode === 'edit' ? String(initialBalance) : '')
-    setSaving(false)
-    setError('')
-  }, [initialBalance, mode, open])
+  }
 
   const submitValue = async (value: number) => {
     if (saving) {

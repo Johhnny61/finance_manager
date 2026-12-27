@@ -240,22 +240,21 @@ function StatementSheetContent({
     return [...chips.values()].toSorted((a, b) => a.name.localeCompare(b.name, 'ru'))
   }, [categoryById, categoryByName, typeTransactions])
 
-  useEffect(() => {
-    if (selectedCategory && !categoryChips.some((chip) => chip.key === selectedCategory)) {
-      setSelectedCategory(null)
-    }
-  }, [categoryChips, selectedCategory])
+  const effectiveSelectedCategory =
+    selectedCategory && categoryChips.some((chip) => chip.key === selectedCategory)
+      ? selectedCategory
+      : null
 
   const visibleTransactions = useMemo(
     () =>
-      selectedCategory
+      effectiveSelectedCategory
         ? typeTransactions.filter(
             (transaction) =>
               statementCategoryKey(transaction, categoryById, categoryByName) ===
-              selectedCategory,
+              effectiveSelectedCategory,
           )
         : typeTransactions,
-    [categoryById, categoryByName, selectedCategory, typeTransactions],
+    [categoryById, categoryByName, effectiveSelectedCategory, typeTransactions],
   )
 
   const totals = useMemo(() => {

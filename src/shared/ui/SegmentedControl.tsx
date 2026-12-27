@@ -30,7 +30,7 @@ export function SegmentedControl<T extends string>({
     >
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-xl bg-zinc-700 shadow-sm transition-transform duration-200 ease-out"
+        className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-xl bg-zinc-700 shadow-sm transition-transform duration-250 [transition-timing-function:var(--ease-ios)]"
         style={{
           width: `calc((100% - 0.5rem) / ${count})`,
           transform: `translateX(${activeIndex * 100}%)`,

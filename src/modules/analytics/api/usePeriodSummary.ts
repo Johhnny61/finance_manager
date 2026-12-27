@@ -19,14 +19,11 @@ export function usePeriodSummary(
 } {
   const queryKey = `${from}..${to}..${bank}`
   const [state, setState] = useState<PeriodSummaryState>({ key: '', summary: null })
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
     let inFlight = false
     let pending = false
-
-    setLoading(true)
 
     const load = async () => {
       if (inFlight) {
@@ -38,12 +35,10 @@ export function usePeriodSummary(
         const next = await analyticsService.getPeriodSummary({ from, to, bank })
         if (active) {
           setState({ key: queryKey, summary: next })
-          setLoading(false)
         }
       } catch {
         if (active) {
           setState({ key: queryKey, summary: null })
-          setLoading(false)
         }
       } finally {
         inFlight = false
@@ -70,6 +65,6 @@ export function usePeriodSummary(
   // остаются смонтированными и плавно прокручивают цифры к новым значениям.
   return {
     summary: state.summary,
-    loading: loading || !matches,
+    loading: !matches,
   }
 }

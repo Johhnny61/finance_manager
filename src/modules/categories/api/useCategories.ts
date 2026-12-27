@@ -13,8 +13,11 @@ export function useCategories(txType?: MoneyKind): {
 } {
   const { session } = useAuthSession()
   const userId = session?.user.id
-  const [categories, setCategories] = useState<Category[]>([])
-  const [loading, setLoading] = useState(true)
+  const queryKey = `${userId ?? 'anon'}:${txType ?? 'all'}`
+  const [state, setState] = useState<{ key: string; rows: Category[] }>({
+    key: '',
+    rows: [],
+  })
   const requestIdRef = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -26,29 +29,56 @@ export function useCategories(txType?: MoneyKind): {
         ...(txType ? { txType } : {}),
       })
       if (requestId === requestIdRef.current) {
-        setCategories(rows)
-        setLoading(false)
+        setState({ key: queryKey, rows })
       }
     } catch {
       if (requestId === requestIdRef.current) {
-        setLoading(false)
+        setState((current) => ({ key: queryKey, rows: current.rows }))
       }
     }
-  }, [txType, userId])
+  }, [queryKey, txType, userId])
 
   const addCategory = useCallback((category: Category) => {
-    setCategories((current) =>
-      current.some((item) => item.id === category.id) ? current : [...current, category],
+    setState((current) =>
+      current.rows.some((item) => item.id === category.id)
+        ? current
+        : { key: current.key, rows: [...current.rows, category] },
     )
   }, [])
 
   useEffect(() => {
-    setLoading(true)
-    void refresh()
-    return subscribeFinanceChanges(() => {
-      void refresh()
+    let active = true
+    const load = async () => {
+      const requestId = requestIdRef.current + 1
+      requestIdRef.current = requestId
+      try {
+        const rows = await categoryService.list({
+          ...(userId ? { userId } : {}),
+          ...(txType ? { txType } : {}),
+        })
+        if (active && requestId === requestIdRef.current) {
+          setState({ key: queryKey, rows })
+        }
+      } catch {
+        if (active && requestId === requestIdRef.current) {
+          setState((current) => ({ key: queryKey, rows: current.rows }))
+        }
+      }
+    }
+    void load()
+    const unsubscribe = subscribeFinanceChanges(() => {
+      void load()
     })
-  }, [refresh])
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [queryKey, txType, userId])
 
-  return { categories, loading, addCategory, refresh }
+  return {
+    categories: state.rows,
+    loading: state.key !== queryKey,
+    addCategory,
+    refresh,
+  }
 }

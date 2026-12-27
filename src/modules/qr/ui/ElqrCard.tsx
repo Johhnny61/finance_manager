@@ -141,17 +141,30 @@ export function ElqrCard({ link }: ElqrCardProps) {
       return
     }
 
+    let failed = false
     try {
-      setOpacity(0.55)
       qr.update({ data: link })
-      setRenderError(false)
     } catch {
-      setRenderError(true)
-      return
+      failed = true
     }
 
-    const frame = window.requestAnimationFrame(() => setOpacity(1))
-    return () => window.cancelAnimationFrame(frame)
+    let settleFrame = 0
+    const startFrame = window.requestAnimationFrame(() => {
+      if (failed) {
+        setRenderError(true)
+        return
+      }
+      setRenderError(false)
+      setOpacity(0.55)
+      settleFrame = window.requestAnimationFrame(() => setOpacity(1))
+    })
+
+    return () => {
+      window.cancelAnimationFrame(startFrame)
+      if (settleFrame) {
+        window.cancelAnimationFrame(settleFrame)
+      }
+    }
   }, [link])
 
   const showPlaceholder = !ready || renderError

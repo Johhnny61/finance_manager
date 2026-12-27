@@ -1,9 +1,10 @@
 import { Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CategoryPicker, NewCategorySheet, type Category } from '@/modules/categories'
 import { isUncategorizedCategoryName } from '@/shared/lib/categoryIdentity'
 import { debtService, suggestDebtPersonName } from '@/modules/debts'
 import { fromDatetimeLocalValue, toDatetimeLocalValue } from '@/shared/lib/formatters'
+import { usePresence } from '@/shared/lib/usePresence'
 import type { DebtDirection } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
@@ -26,7 +27,17 @@ interface AddTransactionSheetProps {
   onCategoryCreated?: (category: Category) => void
 }
 
-export function AddTransactionSheet({
+export function AddTransactionSheet(props: AddTransactionSheetProps) {
+  const present = usePresence(props.open)
+
+  if (!present) {
+    return null
+  }
+
+  return <AddTransactionSheetContent {...props} />
+}
+
+function AddTransactionSheetContent({
   open,
   categories,
   onClose,
@@ -45,25 +56,25 @@ export function AddTransactionSheet({
   const [debtDirection, setDebtDirection] = useState<DebtDirection>('owed_to_me')
   const [debtPersonName, setDebtPersonName] = useState('')
   const [error, setError] = useState('')
-  const manualCategoryRef = useRef(false)
+  const [manualCategory, setManualCategory] = useState(false)
 
-  useEffect(() => {
-    if (!open) {
-      return
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setKind('expense')
+      setAmount('')
+      setCategoryId(null)
+      setComment('')
+      setNewCategoryOpen(false)
+      setAutoCategoryId(null)
+      setDebtEnabled(false)
+      setDebtDirection('owed_to_me')
+      setDebtPersonName('')
+      setError('')
+      setManualCategory(false)
     }
-    setKind('expense')
-    setAmount('')
-    setCategoryId(null)
-    setComment('')
-    setOccurredAt(toDatetimeLocalValue(new Date().toISOString()))
-    setNewCategoryOpen(false)
-    setAutoCategoryId(null)
-    setDebtEnabled(false)
-    setDebtDirection('owed_to_me')
-    setDebtPersonName('')
-    setError('')
-    manualCategoryRef.current = false
-  }, [open])
+  }
 
   useEffect(() => {
     if (!open) {
@@ -88,53 +99,42 @@ export function AddTransactionSheet({
     }
   }, [open])
 
-  useEffect(() => {
-    if (categoryId !== null && !categories.some((category) => category.id === categoryId)) {
-      setCategoryId(null)
-    }
-  }, [categories, categoryId])
+  const matchedRuleCategory =
+    !manualCategory && open
+      ? (() => {
+          const match = findMatchingRule(rules, kind, comment)
+          if (!match) {
+            return null
+          }
+          return (
+            categories.find(
+              (item) =>
+                item.id === match.category_id && (item.kind === kind || item.kind === 'both'),
+            ) ?? null
+          )
+        })()
+      : null
 
-  // «Умная память»: как только в комментарии появляется знакомая фраза,
-  // подставляем категорию, пока пользователь не выбрал её вручную.
-  useEffect(() => {
-    if (!open || manualCategoryRef.current) {
-      return
-    }
-
-    const match = findMatchingRule(rules, kind, comment)
-    if (!match) {
-      if (autoCategoryId !== null) {
-        setAutoCategoryId(null)
-        setCategoryId(null)
-      }
-      return
-    }
-
-    const category = categories.find(
-      (item) =>
-        item.id === match.category_id && (item.kind === kind || item.kind === 'both'),
-    )
-    if (!category) {
-      return
-    }
-
-    if (categoryId !== category.id) {
-      setCategoryId(category.id)
-    }
-    if (autoCategoryId !== category.id) {
-      setAutoCategoryId(category.id)
-    }
-  }, [autoCategoryId, categories, categoryId, comment, kind, open, rules])
+  const validCategoryId =
+    categoryId !== null && categories.some((category) => category.id === categoryId)
+      ? categoryId
+      : null
+  const effectiveCategoryId = manualCategory
+    ? validCategoryId
+    : (matchedRuleCategory?.id ?? validCategoryId)
+  const effectiveAutoCategoryId = manualCategory
+    ? null
+    : (matchedRuleCategory?.id ?? autoCategoryId)
 
   const changeKind = (next: TransactionKind) => {
     setKind(next)
     setCategoryId(null)
     setAutoCategoryId(null)
-    manualCategoryRef.current = false
+    setManualCategory(false)
   }
 
   const changeCategory = (next: string | null) => {
-    manualCategoryRef.current = true
+    setManualCategory(true)
     setAutoCategoryId(null)
     setCategoryId(next)
   }
@@ -152,8 +152,8 @@ export function AddTransactionSheet({
     setSaving(true)
     setError('')
     try {
-      const selectedCategory = categoryId
-        ? categories.find((item) => item.id === categoryId)
+      const selectedCategory = effectiveCategoryId
+        ? categories.find((item) => item.id === effectiveCategoryId)
         : undefined
       const nextCategoryId = selectedCategory?.id ?? null
       const hasRealCategory =
@@ -223,12 +223,12 @@ export function AddTransactionSheet({
           <CategoryPicker
             categories={categories}
             kind={kind}
-            value={categoryId}
+            value={effectiveCategoryId}
             onChange={changeCategory}
             onCreate={() => setNewCategoryOpen(true)}
           />
         </FadeIn>
-        {autoCategoryId ? (
+        {effectiveAutoCategoryId ? (
           <p className="mt-2 flex items-center gap-1.5 text-[12px] font-medium text-emerald-400">
             <Sparkles size={13} />
             Подобрано автоматически
@@ -317,7 +317,7 @@ export function AddTransactionSheet({
         kind={kind}
         onClose={() => setNewCategoryOpen(false)}
         onCreated={(category) => {
-          manualCategoryRef.current = true
+          setManualCategory(true)
           setAutoCategoryId(null)
           setCategoryId(category.id)
           onCategoryCreated?.(category)

@@ -4,7 +4,7 @@
  * - TabLayout — общий layout вкладок с парящим нижним навбаром
  */
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   BrowserRouter,
   Navigate,
@@ -16,17 +16,32 @@ import {
 } from 'react-router-dom'
 import { AppLockGuard } from '@/modules/lock'
 import { OnboardingWizard } from '@/modules/onboarding'
-import {
-  DebtsPage,
-  DigestPage,
-  HistoryPage,
-  HomePage,
-  LoginPage,
-  ProfilePage,
-  QrSplitPage,
-  SavingsGoalPage,
-  SavingsPage,
-} from '@/pages'
+import { HomePage } from '@/pages/HomePage'
+
+const DebtsPage = lazy(() =>
+  import('@/pages/DebtsPage').then((m) => ({ default: m.DebtsPage })),
+)
+const DigestPage = lazy(() =>
+  import('@/pages/DigestPage').then((m) => ({ default: m.DigestPage })),
+)
+const HistoryPage = lazy(() =>
+  import('@/pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+)
+const LoginPage = lazy(() =>
+  import('@/pages/LoginPage').then((m) => ({ default: m.LoginPage })),
+)
+const ProfilePage = lazy(() =>
+  import('@/pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+)
+const QrSplitPage = lazy(() =>
+  import('@/pages/QrSplitPage').then((m) => ({ default: m.QrSplitPage })),
+)
+const SavingsGoalPage = lazy(() =>
+  import('@/pages/SavingsGoalPage').then((m) => ({ default: m.SavingsGoalPage })),
+)
+const SavingsPage = lazy(() =>
+  import('@/pages/SavingsPage').then((m) => ({ default: m.SavingsPage })),
+)
 import { isSupabaseConfigured, isTestModeEnabled } from '@/shared/api/env'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { notifyFinanceChanges } from '@/shared/api/financeEvents'
@@ -161,20 +176,22 @@ function AppRoutes({ userId }: AppRoutesProps) {
   return (
     <>
       <ServiceWorkerNavigation />
-      <Routes>
-        <Route element={<TabLayout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/history" element={<HistoryPage />} />
-          <Route path="/qr" element={<QrSplitPage />} />
-          <Route path="/savings" element={<SavingsPage />} />
-          <Route path="/debts" element={<DebtsPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-        </Route>
-        <Route path="/savings/:id" element={<SavingsGoalPage />} />
-        <Route path="/digest/:id" element={<DigestPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<LoadingScreen />}>
+        <Routes>
+          <Route element={<TabLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/qr" element={<QrSplitPage />} />
+            <Route path="/savings" element={<SavingsPage />} />
+            <Route path="/debts" element={<DebtsPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+          </Route>
+          <Route path="/savings/:id" element={<SavingsGoalPage />} />
+          <Route path="/digest/:id" element={<DigestPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
       <OnboardingGate userId={userId} />
     </>
   )

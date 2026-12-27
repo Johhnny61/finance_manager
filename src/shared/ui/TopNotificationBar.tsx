@@ -76,9 +76,16 @@ export function TopNotificationBar() {
 
   useScrollLock(open)
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
     if (!open) {
       setVisible(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!open) {
       return
     }
 

@@ -3,7 +3,7 @@
  * - DebtRepaySheet — частичное или полное погашение долга
  */
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { formatKgsPlain } from '@/shared/lib/formatters'
 import type { DbDebt } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
@@ -26,14 +26,16 @@ export function DebtRepaySheet({ debt, onClose, onRepaid }: DebtRepaySheetProps)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!debt) {
-      return
+  const [prevDebtId, setPrevDebtId] = useState<string | null>(null)
+  const debtId = debt?.id ?? null
+  if (debtId !== prevDebtId) {
+    setPrevDebtId(debtId)
+    if (debt) {
+      setAmountText(String(debt.remaining_amount))
+      setError('')
+      setSaving(false)
     }
-    setAmountText(String(debt.remaining_amount))
-    setError('')
-    setSaving(false)
-  }, [debt])
+  }
 
   const amount = parseAmount(amountText)
 

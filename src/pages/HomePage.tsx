@@ -250,18 +250,27 @@ export function HomePage() {
       return
     }
     const nextUnreviewed = transactions.find(isUnreviewedTransaction)
-    if (nextUnreviewed) {
-      setReviewFocus('category')
-      setSelected(nextUnreviewed)
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) {
+        return
+      }
+      if (nextUnreviewed) {
+        setReviewFocus('category')
+        setSelected(nextUnreviewed)
+      }
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          next.delete('review_next')
+          return next
+        },
+        { replace: true },
+      )
+    })
+    return () => {
+      cancelled = true
     }
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current)
-        next.delete('review_next')
-        return next
-      },
-      { replace: true },
-    )
   }, [reviewNext, setSearchParams, transactions, transactionsLoading])
 
   useEffect(() => {
@@ -326,18 +335,11 @@ export function HomePage() {
     txId,
   ])
 
-  useEffect(() => {
+  const activeSelected = useMemo(() => {
     if (!selected) {
-      return
+      return null
     }
-    const fresh = transactions.find((transaction) => transaction.id === selected.id)
-    if (
-      fresh &&
-      (fresh.category_id !== selected.category_id ||
-        fresh.category_name !== selected.category_name)
-    ) {
-      setSelected(fresh)
-    }
+    return transactions.find((transaction) => transaction.id === selected.id) ?? selected
   }, [selected, transactions])
 
   useEffect(() => {
@@ -727,7 +729,7 @@ export function HomePage() {
         onSelectCategory={selectCategory}
       />
       <TransactionEditSheet
-        transaction={selected}
+        transaction={activeSelected}
         categories={categories}
         onClose={closeEditSheet}
         onCategoryCreated={addCategory}

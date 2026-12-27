@@ -61,21 +61,24 @@ export function CategoryFormSheet({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (!open) {
-      return
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setName(category?.name ?? '')
+      setFormKind(
+        category?.kind === 'income' ? 'income' : category?.kind === 'expense' ? 'expense' : kind,
+      )
+      setIcon(category?.icon ?? 'tag')
+      setColor(category?.color ?? '#3b82f6')
+      setBudgetInput('')
+      setError('')
+      setSaving(false)
     }
-    setName(category?.name ?? '')
-    setFormKind(
-      category?.kind === 'income' ? 'income' : category?.kind === 'expense' ? 'expense' : kind,
-    )
-    setIcon(category?.icon ?? 'tag')
-    setColor(category?.color ?? '#3b82f6')
-    setBudgetInput('')
-    setError('')
-    setSaving(false)
+  }
 
-    if (!category) {
+  useEffect(() => {
+    if (!open || !category) {
       return
     }
     let cancelled = false
@@ -90,7 +93,7 @@ export function CategoryFormSheet({
     return () => {
       cancelled = true
     }
-  }, [category, kind, open])
+  }, [category, open])
 
   const save = async () => {
     const trimmed = name.trim()

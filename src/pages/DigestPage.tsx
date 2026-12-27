@@ -62,36 +62,41 @@ function DeltaBadge({ delta }: { delta: number | null }) {
 
 export function DigestPage() {
   const { id } = useParams<{ id: string }>()
-  const [digest, setDigest] = useState<DbWeeklyDigest | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [state, setState] = useState<{
+    id: string
+    digest: DbWeeklyDigest | null
+    error: string
+  } | null>(null)
 
   useEffect(() => {
     if (!id) {
-      setLoading(false)
       return
     }
     let cancelled = false
-    setLoading(true)
-    setError('')
     void digestService
       .getById(id)
       .then((row) => {
         if (!cancelled) {
-          setDigest(row)
-          setLoading(false)
+          setState({ id, digest: row, error: '' })
         }
       })
       .catch((caught) => {
         if (!cancelled) {
-          setError(caught instanceof Error ? caught.message : 'Не удалось загрузить дайджест')
-          setLoading(false)
+          setState({
+            id,
+            digest: null,
+            error: caught instanceof Error ? caught.message : 'Не удалось загрузить дайджест',
+          })
         }
       })
     return () => {
       cancelled = true
     }
   }, [id])
+
+  const loading = Boolean(id && state?.id !== id)
+  const digest = id && state?.id === id ? state.digest : null
+  const error = id && state?.id === id ? state.error : ''
 
   const payload = digest?.payload ?? null
   const periodLabel = useMemo(() => {

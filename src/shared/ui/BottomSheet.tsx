@@ -85,6 +85,19 @@ export function BottomSheet({
   const closeTimerRef = useRef<number | null>(null)
   const rafRef = useRef<number | null>(null)
 
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setMounted(true)
+      setDragY(0)
+      setDragging(false)
+    } else {
+      setVisible(false)
+      setDragging(false)
+    }
+  }
+
   useEffect(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
@@ -93,9 +106,6 @@ export function BottomSheet({
 
     if (open) {
       mountedRef.current = true
-      setMounted(true)
-      setDragY(0)
-      setDragging(false)
 
       let secondFrame = 0
       rafRef.current = window.requestAnimationFrame(() => {
@@ -115,9 +125,6 @@ export function BottomSheet({
         }
       }
     }
-
-    setVisible(false)
-    setDragging(false)
 
     if (!mountedRef.current) {
       return
@@ -241,6 +248,7 @@ export function BottomSheet({
       ? `translate3d(0, ${dragY}px, 0)`
       : 'translate3d(0, 0, 0)'
     : 'translate3d(0, 100%, 0)'
+  const backdropOpacity = visible ? Math.max(0, 1 - dragY / 420) : 0
 
   const panelMaxHeight = maxHeight
     ? `min(${maxHeight}, ${SHEET_MAX_HEIGHT})`
@@ -267,8 +275,8 @@ export function BottomSheet({
         onClick={() => onCloseRef.current()}
         className="absolute inset-0 touch-none bg-black/75 backdrop-blur-sm"
         style={{
-          opacity: visible ? 1 : 0,
-          transition: `opacity ${SHEET_TRANSITION}`,
+          opacity: backdropOpacity,
+          transition: dragging ? 'none' : `opacity ${SHEET_TRANSITION}`,
           touchAction: 'none',
         }}
       />

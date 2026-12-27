@@ -3,7 +3,7 @@
  * - SavingsWithdrawSheet — снятие с копилки (атомарный RPC withdraw)
  */
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { DbSavingsGoal } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
@@ -32,16 +32,18 @@ export function SavingsWithdrawSheet({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!goal) {
-      return
+  const [prevGoalId, setPrevGoalId] = useState<string | null>(goal?.id ?? null)
+  const goalId = goal?.id ?? null
+  if (goalId !== prevGoalId) {
+    setPrevGoalId(goalId)
+    if (goal) {
+      setShownGoal(goal)
+      setAmountText('')
+      setNote('')
+      setError('')
+      setSaving(false)
     }
-    setShownGoal(goal)
-    setAmountText('')
-    setNote('')
-    setError('')
-    setSaving(false)
-  }, [goal])
+  }
 
   const active = goal ?? shownGoal
   if (!active) {

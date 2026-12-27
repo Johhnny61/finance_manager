@@ -79,21 +79,28 @@ export function TransactionEditSheet({
   const noteInputRef = useRef<HTMLInputElement | null>(null)
   const categorySectionRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
+  const [prevTxId, setPrevTxId] = useState<string | null>(null)
+  const txKey = transaction?.id ?? null
+  if (txKey !== prevTxId) {
+    setPrevTxId(txKey)
     setNewCategoryOpen(false)
     setError('')
+    if (transaction) {
+      setShown(transaction)
+      setKind(transaction.kind)
+      setCategoryId(transaction.category_id ?? null)
+      setComment(initialComment(transaction))
+      setDebtEnabled(false)
+      setDebtDirection('owed_to_me')
+      setDebtPersonName(suggestDebtPersonName(transaction.merchant_name))
+      setExistingDebtId(null)
+    }
+  }
+
+  useEffect(() => {
     if (!transaction) {
       return
     }
-    setShown(transaction)
-    setKind(transaction.kind)
-    setCategoryId(transaction.category_id ?? null)
-    setComment(initialComment(transaction))
-    setDebtEnabled(false)
-    setDebtDirection('owed_to_me')
-    setDebtPersonName(suggestDebtPersonName(transaction.merchant_name))
-    setExistingDebtId(null)
-
     let cancelled = false
     void debtService
       .findByTransaction(transaction.id)
@@ -115,11 +122,10 @@ export function TransactionEditSheet({
     }
   }, [transaction])
 
-  useEffect(() => {
-    if (categoryId !== null && !categories.some((category) => category.id === categoryId)) {
-      setCategoryId(null)
-    }
-  }, [categories, categoryId])
+  const effectiveCategoryId =
+    categoryId !== null && categories.some((category) => category.id === categoryId)
+      ? categoryId
+      : null
 
   const activeId = transaction?.id ?? null
 
@@ -187,8 +193,8 @@ export function TransactionEditSheet({
       return
     }
     const kindChanged = kind !== transaction.kind
-    const selectedCategory = categoryId
-      ? categories.find((item) => item.id === categoryId)
+    const selectedCategory = effectiveCategoryId
+      ? categories.find((item) => item.id === effectiveCategoryId)
       : !kindChanged && active.category_name
         ? categories.find(
             (item) =>
@@ -334,7 +340,7 @@ export function TransactionEditSheet({
           <CategoryPicker
             categories={categories}
             kind={kind}
-            value={categoryId}
+            value={effectiveCategoryId}
             onChange={setCategoryId}
             onCreate={() => setNewCategoryOpen(true)}
           />

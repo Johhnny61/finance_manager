@@ -77,13 +77,14 @@ export function CalibrationPanel({
 
   const goalId = goal.id
 
-  useEffect(() => {
+  const [prevGoalProp, setPrevGoalProp] = useState(goal)
+  if (goal !== prevGoalProp) {
+    setPrevGoalProp(goal)
     setActiveGoal(goal)
-  }, [goal])
+  }
 
   useEffect(() => {
     let cancelled = false
-    setActiveGoal((current) => ({ ...current, calibration_amount: TEST_AMOUNT }))
     void savingsService
       .startCalibration(goalId, TEST_AMOUNT)
       .then((updated) => {
@@ -109,8 +110,6 @@ export function CalibrationPanel({
 
   useEffect(() => {
     let cancelled = false
-    setBuildingLink(true)
-    setLinkError('')
     void buildSavingsTopupPayload({
       storageBank: activeGoal.storage_bank,
       topupBank: activeGoal.topup_bank,
@@ -123,6 +122,7 @@ export function CalibrationPanel({
           return
         }
         setLink(result)
+        setLinkError('')
         setBuildingLink(false)
       })
       .catch((caught) => {
@@ -178,17 +178,37 @@ export function CalibrationPanel({
   )
 
   useEffect(() => {
-    void check()
+    let cancelled = false
+    const poll = () => {
+      if (checkingRef.current) {
+        return
+      }
+      checkingRef.current = true
+      void savingsService
+        .findCalibrationCandidates(goalId)
+        .then((found) => {
+          if (!cancelled) {
+            setCandidates(found)
+            setCheckedOnce(true)
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          checkingRef.current = false
+        })
+    }
+    poll()
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'hidden') {
         return
       }
-      void check()
+      poll()
     }, POLL_INTERVAL_MS)
     return () => {
+      cancelled = true
       window.clearInterval(timer)
     }
-  }, [check])
+  }, [goalId])
 
   const confirm = async (incomingId: string, outgoingId: string | null) => {
     if (confirmingId || skipping) {

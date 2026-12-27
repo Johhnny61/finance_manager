@@ -204,15 +204,33 @@ export function SavingsPage() {
         }
       })
       .catch(() => undefined)
-    void reload()
-    const unsubscribe = subscribeFinanceChanges(() => {
-      void reload()
-    })
+    const loadGoals = () => {
+      void savingsService
+        .listGoals()
+        .then((rows) => {
+          if (active) {
+            setGoals(rows)
+            setError('')
+          }
+        })
+        .catch((caught) => {
+          if (active) {
+            setError(caught instanceof Error ? caught.message : 'Не удалось загрузить копилку')
+          }
+        })
+        .finally(() => {
+          if (active) {
+            setLoading(false)
+          }
+        })
+    }
+    loadGoals()
+    const unsubscribe = subscribeFinanceChanges(loadGoals)
     return () => {
       active = false
       unsubscribe()
     }
-  }, [reload])
+  }, [])
 
   const primaryBank: DbBankId = profile?.primary_bank ?? 'mbank'
 

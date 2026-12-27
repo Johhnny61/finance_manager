@@ -4,7 +4,7 @@
  */
 
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { usePresence } from '@/shared/lib/usePresence'
 import type { MoneyKind } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
@@ -55,18 +55,19 @@ function CategoriesSheetContent({
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (!open) {
-      return
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setKind(initialKind)
+      setFormOpen(false)
+      setEditing(null)
+      setDeleting(null)
+      setDeleteOpen(false)
+      setDeleteBusy(false)
+      setError('')
     }
-    setKind(initialKind)
-    setFormOpen(false)
-    setEditing(null)
-    setDeleting(null)
-    setDeleteOpen(false)
-    setDeleteBusy(false)
-    setError('')
-  }, [initialKind, open])
+  }
 
   const visible = filterCategoriesByType(categories, kind)
 

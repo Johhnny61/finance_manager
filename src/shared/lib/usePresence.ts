@@ -6,9 +6,12 @@ export const SHEET_TRANSITION_MS = 300
 export function usePresence(open: boolean, duration = SHEET_TRANSITION_MS + 20): boolean {
   const [present, setPresent] = useState(open)
 
+  if (open && !present) {
+    setPresent(true)
+  }
+
   useEffect(() => {
-    if (open) {
-      setPresent(true)
+    if (open || !present) {
       return
     }
 
@@ -19,7 +22,7 @@ export function usePresence(open: boolean, duration = SHEET_TRANSITION_MS + 20):
     return () => {
       window.clearTimeout(timer)
     }
-  }, [duration, open])
+  }, [duration, open, present])
 
   return open || present
 }

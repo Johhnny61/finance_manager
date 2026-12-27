@@ -20,14 +20,11 @@ export function useTransactions({ year, month, filter }: UseTransactionsParams):
 } {
   const queryKey = `${year}-${month}-${filter}`
   const [state, setState] = useState<TransactionsState>({ key: '', rows: [] })
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
     let inFlight = false
     let pending = false
-
-    setLoading(true)
 
     const load = async () => {
       if (inFlight) {
@@ -39,12 +36,10 @@ export function useTransactions({ year, month, filter }: UseTransactionsParams):
         const rows = await transactionService.list({ year, month, filter })
         if (active) {
           setState({ key: queryKey, rows })
-          setLoading(false)
         }
       } catch {
         if (active) {
           setState({ key: queryKey, rows: [] })
-          setLoading(false)
         }
       } finally {
         inFlight = false
@@ -69,6 +64,6 @@ export function useTransactions({ year, month, filter }: UseTransactionsParams):
   const matches = state.key === queryKey
   return {
     transactions: matches ? state.rows : [],
-    loading: loading || !matches,
+    loading: !matches,
   }
 }

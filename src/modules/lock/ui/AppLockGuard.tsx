@@ -17,22 +17,20 @@ interface AppLockGuardProps {
 export function AppLockGuard({ children }: AppLockGuardProps) {
   const { locked, settings } = useAppLock()
   const [overlayMounted, setOverlayMounted] = useState(locked)
-  const [closing, setClosing] = useState(false)
+
+  if (locked && !overlayMounted) {
+    setOverlayMounted(true)
+  }
+
+  const closing = !locked && overlayMounted
 
   useEffect(() => {
-    if (locked) {
-      setOverlayMounted(true)
-      setClosing(false)
-      return
-    }
-    if (!overlayMounted) {
+    if (locked || !overlayMounted) {
       return
     }
 
-    setClosing(true)
     const timer = window.setTimeout(() => {
       setOverlayMounted(false)
-      setClosing(false)
     }, LOCK_EXIT_MS)
 
     return () => {
@@ -50,7 +48,7 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
         {children}
       </div>
       {locked || overlayMounted ? (
-        <LockScreen settings={settings} closing={closing && !locked} />
+        <LockScreen settings={settings} closing={closing} />
       ) : null}
     </>
   )

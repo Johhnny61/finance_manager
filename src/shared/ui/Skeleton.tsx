@@ -1,7 +1,7 @@
 import { cn } from '@/shared/lib/cn'
 
-const SKELETON_PULSE_CLASS = 'animate-pulse bg-zinc-800/80'
-const SKELETON_CLASS = `${SKELETON_PULSE_CLASS} rounded-xl`
+const SKELETON_SHIMMER_CLASS = 'skeleton-shimmer'
+const SKELETON_CLASS = `${SKELETON_SHIMMER_CLASS} rounded-xl`
 
 function hasCustomRadius(className?: string): boolean {
   return (
@@ -22,7 +22,7 @@ export function SkeletonBlock({ className }: SkeletonBlockProps) {
       aria-hidden="true"
       className={cn(
         'block',
-        SKELETON_PULSE_CLASS,
+        SKELETON_SHIMMER_CLASS,
         !hasCustomRadius(className) && 'rounded-xl',
         className,
       )}

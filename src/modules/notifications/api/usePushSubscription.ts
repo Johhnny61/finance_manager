@@ -193,7 +193,6 @@ export function usePushSubscription(): UsePushSubscriptionResult {
 
   useEffect(() => {
     if (!supported || !configured) {
-      setLoading(false)
       return
     }
 

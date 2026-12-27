@@ -5,7 +5,7 @@
  */
 
 import { ChevronLeft, Link2, PiggyBank } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { parseSavingsQrLink } from '@/lib/elqr'
 import { cn } from '@/shared/lib/cn'
 import { BANK_DISPLAY_ORDER, BANK_SHORT_LABELS } from '@/shared/model/banks'
@@ -57,25 +57,26 @@ export function CreateGoalSheet({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!open) {
-      return
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      const nextStorage = recommendStorageBank(primaryBank)
+      setStep(0)
+      setCreatedGoal(null)
+      setStorageBank(nextStorage)
+      setTopupBank(nextTopupBank(nextStorage, primaryBank))
+      setAccountNumber('')
+      setRecipientName('')
+      setLinkInput('')
+      setLinkNotice('')
+      setTitle('')
+      setTargetAmount('')
+      setDeadline('')
+      setError('')
+      setSaving(false)
     }
-    const nextStorage = recommendStorageBank(primaryBank)
-    setStep(0)
-    setCreatedGoal(null)
-    setStorageBank(nextStorage)
-    setTopupBank(nextTopupBank(nextStorage, primaryBank))
-    setAccountNumber('')
-    setRecipientName('')
-    setLinkInput('')
-    setLinkNotice('')
-    setTitle('')
-    setTargetAmount('')
-    setDeadline('')
-    setError('')
-    setSaving(false)
-  }, [open, primaryBank])
+  }
 
   const topupOptions = BANK_DISPLAY_ORDER.filter((bank) => bank !== storageBank)
 

@@ -65,11 +65,9 @@ export function TypeBreakdownSheet(props: TypeBreakdownSheetProps) {
   const present = usePresence(open)
   const [lastType, setLastType] = useState<MoneyKind>(type ?? 'expense')
 
-  useEffect(() => {
-    if (type) {
-      setLastType(type)
-    }
-  }, [type])
+  if (type && type !== lastType) {
+    setLastType(type)
+  }
 
   if (!present) {
     return null
@@ -113,27 +111,26 @@ function TypeBreakdownContent({
     [categories],
   )
 
+  const effectiveSelectedCategory =
+    selectedCategory && breakdown.some((item) => shareCategoryKey(item) === selectedCategory)
+      ? selectedCategory
+      : null
+
   const selectedCategoryName = useMemo(() => {
-    if (!selectedCategory) {
+    if (!effectiveSelectedCategory) {
       return null
     }
-    return breakdown.find((item) => shareCategoryKey(item) === selectedCategory)?.category_name ?? null
-  }, [breakdown, selectedCategory])
-
-  useEffect(() => {
-    if (selectedCategory && !breakdown.some((item) => shareCategoryKey(item) === selectedCategory)) {
-      setSelectedCategory(null)
-    }
-  }, [breakdown, selectedCategory])
+    return breakdown.find((item) => shareCategoryKey(item) === effectiveSelectedCategory)?.category_name ?? null
+  }, [breakdown, effectiveSelectedCategory])
 
   const filteredTransactions = useMemo(() => {
     const query = search.trim().toLowerCase()
 
     return transactions.filter((transaction) => {
       if (
-        selectedCategory &&
+        effectiveSelectedCategory &&
         transactionCategoryKey(transaction, categoryById, categoryByName) !==
-          selectedCategory
+          effectiveSelectedCategory
       ) {
         return false
       }
@@ -151,7 +148,7 @@ function TypeBreakdownContent({
         categoryName.toLowerCase().includes(query)
       )
     })
-  }, [categoryById, categoryByName, search, selectedCategory, transactions])
+  }, [categoryById, categoryByName, effectiveSelectedCategory, search, transactions])
 
   const typeLabel = type === 'income' ? 'Приход' : 'Расход'
   const monthLabel = formatMonthTitle(year, month).toLocaleLowerCase('ru-RU')

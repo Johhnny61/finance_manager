@@ -3,7 +3,7 @@
  * - DebtFormSheet — ручное добавление долга: имя, сумма, направление, заметка
  */
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { DebtDirection } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { Button } from '@/shared/ui/Button'
@@ -29,17 +29,18 @@ export function DebtFormSheet({ open, onClose, onCreated }: DebtFormSheetProps) 
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!open) {
-      return
+  const [prevOpen, setPrevOpen] = useState(false)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setPersonName('')
+      setAmountText('')
+      setDirection('owed_to_me')
+      setNote('')
+      setError('')
+      setSaving(false)
     }
-    setPersonName('')
-    setAmountText('')
-    setDirection('owed_to_me')
-    setNote('')
-    setError('')
-    setSaving(false)
-  }, [open])
+  }
 
   const amount = parseAmount(amountText)
 
