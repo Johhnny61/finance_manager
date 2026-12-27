@@ -291,6 +291,17 @@ async function initLoginLink(): Promise<Response> {
   })
 }
 
+function isMissingRpcError(error: { code?: string | null; message?: string | null }): boolean {
+  const code = error.code ?? ''
+  const message = (error.message ?? '').toLowerCase()
+  return (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    message.includes('could not find the function') ||
+    (message.includes('function') && message.includes('does not exist'))
+  )
+}
+
 async function pollLoginLink(rawToken: unknown): Promise<Response> {
   if (typeof rawToken !== 'string' || rawToken.trim().length === 0) {
     throw new HttpError(400, 'Передайте token')
@@ -302,40 +313,65 @@ async function pollLoginLink(rawToken: unknown): Promise<Response> {
   }
 
   const admin = getAdminClient()
-  const now = new Date().toISOString()
 
-  const { data: claimed, error: claimError } = await admin
-    .from('telegram_login_sessions')
-    .update({ status: 'consumed' })
-    .eq('token', token)
-    .eq('status', 'authorized')
-    .gt('expires_at', now)
-    .select('access_token, refresh_token')
-    .maybeSingle()
+  // Предпочтительно: атомарное чтение + status='consumed' + зачистка токенов в одной транзакции.
+  const { data: consumedPayload, error: rpcError } = await admin.rpc(
+    'consume_telegram_login_session',
+    { p_token: token },
+  )
 
-  if (claimError) {
-    throw new HttpError(500, `Не удалось проверить ссылку: ${claimError.message}`)
-  }
-
-  if (claimed) {
-    const { error: clearError } = await admin
+  if (!rpcError) {
+    if (isRecord(consumedPayload)) {
+      if (
+        typeof consumedPayload.access_token === 'string' &&
+        typeof consumedPayload.refresh_token === 'string'
+      ) {
+        return json({
+          status: 'authorized',
+          access_token: consumedPayload.access_token,
+          refresh_token: consumedPayload.refresh_token,
+        })
+      }
+      return json({ status: 'consumed' })
+    }
+  } else if (!isMissingRpcError(rpcError)) {
+    throw new HttpError(500, `Не удалось проверить ссылку: ${rpcError.message}`)
+  } else {
+    // Временный fallback, если миграция consume_telegram_login_session ещё не применена.
+    const now = new Date().toISOString()
+    const { data: claimed, error: claimError } = await admin
       .from('telegram_login_sessions')
-      .update({ access_token: null, refresh_token: null })
+      .update({ status: 'consumed' })
       .eq('token', token)
+      .eq('status', 'authorized')
+      .gt('expires_at', now)
+      .select('access_token, refresh_token')
+      .maybeSingle()
 
-    if (clearError) {
-      console.error('auth-telegram clear session tokens error', clearError)
+    if (claimError) {
+      throw new HttpError(500, `Не удалось проверить ссылку: ${claimError.message}`)
     }
 
-    if (typeof claimed.access_token === 'string' && typeof claimed.refresh_token === 'string') {
-      return json({
-        status: 'authorized',
-        access_token: claimed.access_token,
-        refresh_token: claimed.refresh_token,
-      })
-    }
+    if (claimed) {
+      const { error: clearError } = await admin
+        .from('telegram_login_sessions')
+        .update({ access_token: null, refresh_token: null })
+        .eq('token', token)
 
-    return json({ status: 'consumed' })
+      if (clearError) {
+        console.error('auth-telegram clear session tokens error', clearError)
+      }
+
+      if (typeof claimed.access_token === 'string' && typeof claimed.refresh_token === 'string') {
+        return json({
+          status: 'authorized',
+          access_token: claimed.access_token,
+          refresh_token: claimed.refresh_token,
+        })
+      }
+
+      return json({ status: 'consumed' })
+    }
   }
 
   const { data: session, error: sessionError } = await admin

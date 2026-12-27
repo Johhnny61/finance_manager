@@ -14,6 +14,9 @@ const defaultSettings: LockSettings = {
   enabled: false,
   pinSalt: '',
   pinHash: '',
+  pinAlgorithm: 'pbkdf2',
+  failedAttempts: 0,
+  lockoutUntil: null,
   biometricEnabled: false,
   webauthnCredentialId: null,
   webauthnUserId: null,
@@ -29,11 +32,25 @@ function isLockSettings(value: unknown): value is LockSettings {
   const row = value as Record<string, unknown>
   const autoLock = row.autoLock
   const autoLockValid = autoLock === 'immediate' || autoLock === '1m' || autoLock === '5m'
+  const algoValid =
+    row.pinAlgorithm === undefined ||
+    row.pinAlgorithm === 'sha256' ||
+    row.pinAlgorithm === 'pbkdf2'
+  const failedAttemptsValid =
+    row.failedAttempts === undefined ||
+    (typeof row.failedAttempts === 'number' && Number.isFinite(row.failedAttempts) && row.failedAttempts >= 0)
+  const lockoutUntilValid =
+    row.lockoutUntil === undefined ||
+    row.lockoutUntil === null ||
+    (typeof row.lockoutUntil === 'number' && Number.isFinite(row.lockoutUntil))
 
   return (
     typeof row.enabled === 'boolean' &&
     typeof row.pinSalt === 'string' &&
     typeof row.pinHash === 'string' &&
+    algoValid &&
+    failedAttemptsValid &&
+    lockoutUntilValid &&
     typeof row.biometricEnabled === 'boolean' &&
     (row.webauthnCredentialId === null || typeof row.webauthnCredentialId === 'string') &&
     (row.webauthnUserId === null || typeof row.webauthnUserId === 'string') &&

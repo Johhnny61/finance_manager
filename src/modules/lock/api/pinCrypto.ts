@@ -39,8 +39,34 @@ export function randomBytes(length: number): Uint8Array {
   return bytes
 }
 
-/** Считает SHA-256 от соли и PIN, не сохраняя сам код. */
+const PBKDF2_ITERATIONS = 100_000
+const PBKDF2_KEY_BITS = 256
+
+/** Считает PBKDF2-HMAC-SHA256 от соли и PIN (основной алгоритм). */
 export async function hashPin(pin: string, salt: Uint8Array): Promise<string> {
+  const pinBytes = new TextEncoder().encode(pin)
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(pinBytes),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  )
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: toArrayBuffer(salt),
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    PBKDF2_KEY_BITS,
+  )
+  return bytesToBase64(new Uint8Array(derived))
+}
+
+/** Устаревший однораундовый SHA-256 — используется только для миграции старых PIN. */
+export async function hashPinLegacy(pin: string, salt: Uint8Array): Promise<string> {
   const pinBytes = new TextEncoder().encode(pin)
   const payload = new Uint8Array(salt.length + pinBytes.length)
   payload.set(salt)

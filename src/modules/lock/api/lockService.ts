@@ -7,9 +7,25 @@ import { isSupabaseConfigured } from '@/shared/api/env'
 import { getSupabaseClient } from '@/shared/api/supabaseClient'
 import { evaluateAutoLock, isSessionUnlocked, markAppHidden, pauseAutoLock, unlockSession } from './lockSession'
 import { clearLockSettings, readLockSettings, writeLockSettings } from './lockStorage'
-import { base64ToBytes, bytesToBase64, hashPin, randomBytes, timingSafeEqual } from './pinCrypto'
+import { base64ToBytes, bytesToBase64, hashPin, hashPinLegacy, randomBytes, timingSafeEqual } from './pinCrypto'
 import { assertPlatformCredential, isBiometricSupported, registerPlatformCredential } from './webauthn'
 import type { AutoLockMode, LockSettings } from '../model/types'
+
+const SHORT_LOCKOUT_THRESHOLD = 5
+const SHORT_LOCKOUT_MS = 30_000
+const LONG_LOCKOUT_THRESHOLD = 8
+const LONG_LOCKOUT_MS = 5 * 60_000
+
+/** Вычисляет длительность паузы после серии неверных попыток PIN. */
+function lockoutDurationMs(attempts: number): number {
+  if (attempts >= LONG_LOCKOUT_THRESHOLD) {
+    return LONG_LOCKOUT_MS
+  }
+  if (attempts >= SHORT_LOCKOUT_THRESHOLD) {
+    return SHORT_LOCKOUT_MS
+  }
+  return 0
+}
 
 /** Проверяет, что PIN — ровно 4 цифры. */
 function assertFourDigitPin(pin: string): void {
@@ -22,6 +38,15 @@ export const lockService = {
   /** Возвращает текущие настройки защиты. */
   getSettings(): LockSettings {
     return readLockSettings()
+  },
+
+  /** Сколько миллисекунд осталось до разблокировки после неверных попыток. */
+  getLockoutRemainingMs(): number {
+    const until = readLockSettings().lockoutUntil ?? null
+    if (!until) {
+      return 0
+    }
+    return Math.max(0, until - Date.now())
   },
 
   /** Нужно ли показывать экран блокировки поверх приложения. */
@@ -39,11 +64,16 @@ export const lockService = {
     if (current.pinHash.length === 0) {
       throw new Error('Сначала установите PIN')
     }
-    writeLockSettings({ ...current, enabled: true })
+    writeLockSettings({
+      ...current,
+      enabled: true,
+      failedAttempts: 0,
+      lockoutUntil: null,
+    })
     unlockSession()
   },
 
-  /** Включает защиту и сохраняет только хэш PIN с солью. */
+  /** Включает защиту и сохраняет только PBKDF2-хэш PIN с солью. */
   async enableWithPin(pin: string): Promise<void> {
     assertFourDigitPin(pin)
     const salt = randomBytes(16)
@@ -54,6 +84,9 @@ export const lockService = {
       enabled: true,
       pinSalt: bytesToBase64(salt),
       pinHash,
+      pinAlgorithm: 'pbkdf2',
+      failedAttempts: 0,
+      lockoutUntil: null,
     })
     unlockSession()
   },
@@ -67,7 +100,7 @@ export const lockService = {
     await lockService.enableWithPin(nextPin)
   },
 
-  /** Сверяет введённый PIN с SHA-256 хэшем. */
+  /** Сверяет введённый PIN с PBKDF2-хэшем (мигрируя старый SHA-256 при успехе). */
   async verifyPin(pin: string): Promise<boolean> {
     const settings = readLockSettings()
     if (settings.pinHash.length === 0 || settings.pinSalt.length === 0) {
@@ -76,17 +109,56 @@ export const lockService = {
     if (!/^\d{4}$/.test(pin)) {
       return false
     }
-    const computed = await hashPin(pin, base64ToBytes(settings.pinSalt))
-    return timingSafeEqual(computed, settings.pinHash)
-  },
 
-  /** Разблокирует приложение PIN-кодом. */
-  async unlockWithPin(pin: string): Promise<boolean> {
-    const valid = await lockService.verifyPin(pin)
+    const salt = base64ToBytes(settings.pinSalt)
+    if (settings.pinAlgorithm === 'pbkdf2') {
+      const computed = await hashPin(pin, salt)
+      return timingSafeEqual(computed, settings.pinHash)
+    }
+
+    const legacyComputed = await hashPinLegacy(pin, salt)
+    const valid = timingSafeEqual(legacyComputed, settings.pinHash)
     if (valid) {
-      unlockSession()
+      const nextSalt = randomBytes(16)
+      const nextHash = await hashPin(pin, nextSalt)
+      writeLockSettings({
+        ...readLockSettings(),
+        pinSalt: bytesToBase64(nextSalt),
+        pinHash: nextHash,
+        pinAlgorithm: 'pbkdf2',
+      })
     }
     return valid
+  },
+
+  /** Разблокирует приложение PIN-кодом с ограничением частоты попыток. */
+  async unlockWithPin(pin: string): Promise<boolean> {
+    if (lockService.getLockoutRemainingMs() > 0) {
+      return false
+    }
+
+    const valid = await lockService.verifyPin(pin)
+    const current = readLockSettings()
+    if (valid) {
+      if ((current.failedAttempts ?? 0) > 0 || current.lockoutUntil) {
+        writeLockSettings({
+          ...current,
+          failedAttempts: 0,
+          lockoutUntil: null,
+        })
+      }
+      unlockSession()
+      return true
+    }
+
+    const nextAttempts = (current.failedAttempts ?? 0) + 1
+    const pauseMs = lockoutDurationMs(nextAttempts)
+    writeLockSettings({
+      ...current,
+      failedAttempts: nextAttempts,
+      lockoutUntil: pauseMs > 0 ? Date.now() + pauseMs : null,
+    })
+    return false
   },
 
   /** Выключает защиту после успешной проверки PIN. */

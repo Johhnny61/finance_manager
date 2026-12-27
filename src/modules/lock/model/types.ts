@@ -6,11 +6,15 @@
  */
 
 export type AutoLockMode = 'immediate' | '1m' | '5m'
+export type PinHashAlgorithm = 'sha256' | 'pbkdf2'
 
 export interface LockSettings {
   enabled: boolean
   pinSalt: string
   pinHash: string
+  pinAlgorithm?: PinHashAlgorithm
+  failedAttempts?: number
+  lockoutUntil?: number | null
   biometricEnabled: boolean
   webauthnCredentialId: string | null
   webauthnUserId: string | null

@@ -230,16 +230,32 @@ async function sendMessage(
   }
 }
 
+function safeEqual(left: string, right: string): boolean {
+  if (left.length === 0 || right.length === 0 || left.length !== right.length) {
+    return false
+  }
+  let diff = 0
+  for (let index = 0; index < left.length; index += 1) {
+    diff |= left.charCodeAt(index) ^ right.charCodeAt(index)
+  }
+  return diff === 0
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'Метод не поддерживается' }, 405)
   }
 
-  const webhookSecret = Deno.env.get('TELEGRAM_WEBHOOK_SECRET')?.trim()
-  if (
-    webhookSecret &&
-    req.headers.get('x-telegram-bot-api-secret-token') !== webhookSecret
-  ) {
+  let webhookSecret: string
+  try {
+    webhookSecret = getRequiredEnv('TELEGRAM_WEBHOOK_SECRET')
+  } catch (error) {
+    console.error('telegram-webhook missing secret', error)
+    return json({ error: 'Вебхук не настроен' }, 500)
+  }
+
+  const providedSecret = req.headers.get('x-telegram-bot-api-secret-token')?.trim() ?? ''
+  if (!safeEqual(providedSecret, webhookSecret)) {
     return json({ error: 'Неверный секрет вебхука' }, 401)
   }
 

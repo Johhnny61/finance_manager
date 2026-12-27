@@ -39,9 +39,24 @@ export function LockScreen({ settings, closing = false }: LockScreenProps) {
   const [busy, setBusy] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [biometricReady, setBiometricReady] = useState(false)
+  const [lockoutSeconds, setLockoutSeconds] = useState(() =>
+    Math.ceil(lockService.getLockoutRemainingMs() / 1000),
+  )
   const pendingRef = useRef(false)
   const bio = biometricLabel()
   const showBiometric = biometricReady && settings.biometricEnabled
+  const keypadDisabled = busy || lockoutSeconds > 0
+
+  useEffect(() => {
+    const syncLockout = () => {
+      setLockoutSeconds(Math.ceil(lockService.getLockoutRemainingMs() / 1000))
+    }
+    syncLockout()
+    const timer = window.setInterval(syncLockout, 1000)
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [settings.lockoutUntil])
 
   useEffect(() => {
     let cancelled = false
@@ -89,7 +104,7 @@ export function LockScreen({ settings, closing = false }: LockScreenProps) {
   /** Добавляет цифру и автоматически отправляет PIN. */
   const onDigit = useCallback(
     (digit: string) => {
-      if (busy || pin.length >= 4) {
+      if (keypadDisabled || pin.length >= 4) {
         return
       }
       const next = `${pin}${digit}`
@@ -98,7 +113,7 @@ export function LockScreen({ settings, closing = false }: LockScreenProps) {
         void submitPin(next)
       }
     },
-    [busy, pin, submitPin],
+    [keypadDisabled, pin, submitPin],
   )
 
   /** Стирает последнюю цифру. */
@@ -189,14 +204,18 @@ export function LockScreen({ settings, closing = false }: LockScreenProps) {
           ))}
         </div>
 
-        {error ? (
+        {lockoutSeconds > 0 ? (
+          <p className="mt-4 text-[14px] font-medium text-red-400">
+            Слишком много попыток. Повторите через {lockoutSeconds} сек.
+          </p>
+        ) : error ? (
           <p className="mt-4 text-[14px] font-medium text-red-400">Неверный код</p>
         ) : (
           <p className="mt-4 h-[21px] text-[14px] text-zinc-600"> </p>
         )}
 
         <div className="mt-8 w-full">
-          <PinKeypad disabled={busy} onDigit={onDigit} onBackspace={onBackspace} />
+          <PinKeypad disabled={keypadDisabled} onDigit={onDigit} onBackspace={onBackspace} />
         </div>
 
         {showBiometric ? (
