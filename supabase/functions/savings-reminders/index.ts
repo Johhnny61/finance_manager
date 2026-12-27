@@ -1,8 +1,11 @@
 // deno-lint-ignore-file no-import-prefix
 
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { isCronOrServiceAuthorized } from '../_shared/auth.ts'
+import { HttpError, json } from '../_shared/http.ts'
 import { sendPushNotification } from '../_shared/notifications.ts'
 import { fetchAllPages } from '../_shared/pagination.ts'
+import { getAdminClient } from '../_shared/supabase.ts'
 import {
   computeNextReminderAt,
   getReminderPeriodStart,
@@ -12,15 +15,6 @@ import {
 const kgsFormatter = new Intl.NumberFormat('ru-RU', {
   maximumFractionDigits: 2,
 })
-
-class HttpError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
 
 interface GoalRow {
   id?: string
@@ -35,52 +29,6 @@ interface GoalRow {
   reminder_time?: string | null
   reminder_amount?: number | string | null
   next_reminder_at?: string | null
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-  })
-}
-
-function getRequiredEnv(name: string): string {
-  const value = Deno.env.get(name)?.trim()
-  if (!value) {
-    throw new HttpError(500, `Не настроена переменная окружения ${name}`)
-  }
-  return value
-}
-
-function getAdminClient(): SupabaseClient {
-  return createClient(getRequiredEnv('SUPABASE_URL'), getRequiredEnv('SUPABASE_SERVICE_ROLE_KEY'), {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  })
-}
-
-function safeEqual(left: string, right: string): boolean {
-  if (left.length === 0 || right.length === 0 || left.length !== right.length) {
-    return false
-  }
-  let diff = 0
-  for (let index = 0; index < left.length; index += 1) {
-    diff |= left.charCodeAt(index) ^ right.charCodeAt(index)
-  }
-  return diff === 0
-}
-
-/** Доступ только по Authorization: Bearer CRON_SECRET или SUPABASE_SERVICE_ROLE_KEY. */
-function isAuthorized(req: Request): boolean {
-  const header = req.headers.get('authorization')?.trim() ?? ''
-  const match = /^Bearer\s+(.+)$/i.exec(header)
-  const token = match?.[1]?.trim() ?? ''
-  if (!token) {
-    return false
-  }
-  const secrets = [Deno.env.get('CRON_SECRET'), Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')]
-    .map((value) => value?.trim() ?? '')
-    .filter((value) => value.length > 0)
-  return secrets.some((secret) => safeEqual(token, secret))
 }
 
 function toNumber(value: unknown): number {
@@ -153,7 +101,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'Метод не поддерживается' }, 405)
   }
-  if (!isAuthorized(req)) {
+  if (!isCronOrServiceAuthorized(req)) {
     return json({ error: 'Требуется авторизация' }, 401)
   }
 
