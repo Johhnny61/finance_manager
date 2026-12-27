@@ -12,6 +12,7 @@ import { createElqrQrOptions } from '../lib/qrTheme'
 
 interface ElqrCardProps {
   link: string
+  customLogo?: string | null
 }
 
 const QR_SIZE = 280
@@ -76,10 +77,11 @@ function ElqrBadge() {
   )
 }
 
-export function ElqrCard({ link }: ElqrCardProps) {
+export function ElqrCard({ link, customLogo }: ElqrCardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const qrRef = useRef<QRCodeStyling | null>(null)
   const linkRef = useRef(link)
+  const customLogoRef = useRef(customLogo)
   const [ready, setReady] = useState(false)
   const [opacity, setOpacity] = useState(0)
   const [renderError, setRenderError] = useState(false)
@@ -87,6 +89,10 @@ export function ElqrCard({ link }: ElqrCardProps) {
   useEffect(() => {
     linkRef.current = link
   }, [link])
+
+  useEffect(() => {
+    customLogoRef.current = customLogo
+  }, [customLogo])
 
   useEffect(() => {
     let cancelled = false
@@ -97,7 +103,7 @@ export function ElqrCard({ link }: ElqrCardProps) {
     }
 
     const setup = async () => {
-      const logo = await loadElqrLogoBadge()
+      const logo = await loadElqrLogoBadge(customLogoRef.current)
       if (cancelled) {
         return
       }
@@ -131,6 +137,29 @@ export function ElqrCard({ link }: ElqrCardProps) {
       container.replaceChildren()
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const qr = qrRef.current
+    if (!qr) {
+      return
+    }
+
+    void loadElqrLogoBadge(customLogo).then((logo) => {
+      if (cancelled || qrRef.current !== qr) {
+        return
+      }
+      try {
+        qr.update({ image: logo ?? undefined })
+      } catch {
+        setRenderError(true)
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [customLogo])
 
   useEffect(() => {
     if (!link) {

@@ -5,7 +5,7 @@
  * - data-person-id используется drag & drop для поиска цели
  */
 
-import { QrCode, Trash2, X } from 'lucide-react'
+import { Check, QrCode, Trash2, X } from 'lucide-react'
 import { formatKgsPlain } from '@/shared/lib/formatters'
 import { cn } from '@/shared/lib/cn'
 import type { SplitPerson } from '../model/types'
@@ -21,6 +21,7 @@ interface PersonCardProps {
   assignedItems: AssignedItem[]
   isDropTarget: boolean
   isSelectable: boolean
+  qrShown?: boolean
   onTap: () => void
   onRemove: () => void
   onRemoveItem: (itemId: string) => void
@@ -33,6 +34,7 @@ export function PersonCard({
   assignedItems,
   isDropTarget,
   isSelectable,
+  qrShown = false,
   onTap,
   onRemove,
   onRemoveItem,
@@ -122,10 +124,22 @@ export function PersonCard({
           onShowQr()
         }}
         disabled={due <= 0}
-        className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[14px] font-semibold text-black transition-transform duration-150 active:scale-[0.98] disabled:opacity-30"
+        className={cn(
+          'mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold transition-transform duration-150 active:scale-[0.98] disabled:opacity-30',
+          qrShown ? 'bg-zinc-800 text-zinc-100' : 'bg-white text-black',
+        )}
       >
-        <QrCode size={16} />
-        QR на оплату
+        {qrShown ? (
+          <>
+            <Check size={16} className="text-emerald-400" />
+            QR показан · Показать снова
+          </>
+        ) : (
+          <>
+            <QrCode size={16} />
+            QR на оплату
+          </>
+        )}
       </button>
     </section>
   )

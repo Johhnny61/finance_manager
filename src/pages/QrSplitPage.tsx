@@ -43,11 +43,18 @@ export function QrSplitPage() {
       <SegmentedControl value={tab} options={TAB_OPTIONS} onChange={setTab} />
 
       <div className="mt-5">
-        {tab === 'qr' ? (
-          <MyQrTab draft={draft} />
-        ) : (
+        <div className={tab === 'qr' ? 'block' : 'hidden'}>
+          <MyQrTab
+            draft={draft}
+            onBackToSplit={() => {
+              setTab('split')
+              scrollAppToTop()
+            }}
+          />
+        </div>
+        <div className={tab === 'split' ? 'block' : 'hidden'}>
           <SplitReceiptTab onShowQr={showQrForAmount} />
-        )}
+        </div>
       </div>
     </PageShell>
   )

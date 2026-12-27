@@ -113,12 +113,36 @@ function fillRoundedRect(
   context.fill()
 }
 
-async function buildLogoBadge(): Promise<string | null> {
-  if (typeof document === 'undefined') {
+const CUSTOM_LOGO_STORAGE_PREFIX = 'myfinance.elqr.customLogo:'
+
+function customLogoKey(userId?: string | null): string {
+  return `${CUSTOM_LOGO_STORAGE_PREFIX}${userId?.trim() || 'local'}`
+}
+
+export function readStoredCustomLogo(userId?: string | null): string | null {
+  try {
+    const value = window.localStorage.getItem(customLogoKey(userId))
+    return value && value.startsWith('data:image/') ? value : null
+  } catch {
     return null
   }
+}
 
-  const image = await fetchLogoImage()
+export function saveStoredCustomLogo(dataUrl: string | null, userId?: string | null): boolean {
+  try {
+    const key = customLogoKey(userId)
+    if (!dataUrl) {
+      window.localStorage.removeItem(key)
+    } else {
+      window.localStorage.setItem(key, dataUrl)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function renderBadgeFromImage(image: HTMLImageElement): string | null {
   const width = image.naturalWidth || image.width
   const height = image.naturalHeight || image.height
   if (!width || !height) {
@@ -181,8 +205,34 @@ async function buildLogoBadge(): Promise<string | null> {
   return badge.toDataURL('image/png')
 }
 
-/** Возвращает dataURL готового логотипа-бейджа или null, если логотип недоступен. */
-export function loadElqrLogoBadge(): Promise<string | null> {
+async function buildLogoBadge(): Promise<string | null> {
+  if (typeof document === 'undefined') {
+    return null
+  }
+
+  const image = await fetchLogoImage()
+  return renderBadgeFromImage(image)
+}
+
+export async function buildCustomLogoBadge(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    const image = await loadImage(objectUrl, file.name || 'logo')
+    const dataUrl = renderBadgeFromImage(image)
+    if (!dataUrl) {
+      throw new Error('Не удалось обработать изображение')
+    }
+    return dataUrl
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+  }
+}
+
+/** Возвращает dataURL готового логотипа-бейджа (своего или дефолтного) либо null. */
+export function loadElqrLogoBadge(customLogoDataUrl?: string | null): Promise<string | null> {
+  if (customLogoDataUrl) {
+    return Promise.resolve(customLogoDataUrl)
+  }
   if (!badgePromise) {
     badgePromise = buildLogoBadge().catch(() => null)
   }

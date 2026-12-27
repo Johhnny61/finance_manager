@@ -4,8 +4,18 @@
  *   шаринг PNG-карточки и копирование ссылки
  */
 
-import { Check, ChevronDown, Copy, LoaderCircle, Settings2, Share2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Copy,
+  ImagePlus,
+  LoaderCircle,
+  RotateCcw,
+  Settings2,
+  Share2,
+} from 'lucide-react'
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { buildElqrLink } from '@/lib/elqr'
 import { triggerHaptic } from '@/lib/haptics'
 import { getFinanceAdapter } from '@/shared/api/financeAdapter'
@@ -14,6 +24,11 @@ import { Button } from '@/shared/ui/Button'
 import { Toggle } from '@/shared/ui/Toggle'
 import { shareElqrCard } from '../lib/cardImage'
 import { copyToClipboard } from '../lib/clipboard'
+import {
+  buildCustomLogoBadge,
+  readStoredCustomLogo,
+  saveStoredCustomLogo,
+} from '../lib/logo'
 import { ElqrCard } from './ElqrCard'
 
 export interface MyQrDraft {
@@ -24,10 +39,13 @@ export interface MyQrDraft {
 
 interface MyQrTabProps {
   draft?: MyQrDraft
+  onBackToSplit?: () => void
 }
 
 const PHONE_STORAGE_KEY = 'myfinance.elqr.phone'
 const HIDE_NAME_STORAGE_KEY = 'myfinance.elqr.hideMerchantName'
+const DEFAULT_LOGO_URL = `${import.meta.env.BASE_URL}logo.png`
+const MAX_LOGO_FILE_BYTES = 5 * 1024 * 1024
 const MAX_AMOUNT_INPUT_LENGTH = 12
 const FEEDBACK_TIMEOUT_MS = 2200
 
@@ -87,11 +105,16 @@ function formatDraftAmount(value: number | undefined): string {
   return rounded > 0 ? String(rounded).replace('.', ',') : ''
 }
 
-export function MyQrTab({ draft }: MyQrTabProps) {
+export function MyQrTab({ draft, onBackToSplit }: MyQrTabProps) {
   const [amountText, setAmountText] = useState('')
   const [phone, setPhone] = useState(() => readStoredString(PHONE_STORAGE_KEY))
   const [hideName, setHideName] = useState(() => readStoredBoolean(HIDE_NAME_STORAGE_KEY))
   const [settingsOpen, setSettingsOpen] = useState(false)
+
+  const [profileId, setProfileId] = useState<string | null>(null)
+  const [customLogo, setCustomLogo] = useState<string | null>(() => readStoredCustomLogo(null))
+  const [logoBusy, setLogoBusy] = useState(false)
+  const [logoError, setLogoError] = useState<string | null>(null)
 
   const [link, setLink] = useState('')
   const [buildError, setBuildError] = useState<string | null>(null)
@@ -104,6 +127,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
   const copiedTimerRef = useRef<number | null>(null)
   const feedbackTimerRef = useRef<number | null>(null)
   const userEditedPhoneRef = useRef(false)
+  const logoInputRef = useRef<HTMLInputElement | null>(null)
 
   const amount = useMemo(() => parseAmountInput(amountText), [amountText])
 
@@ -132,7 +156,14 @@ export function MyQrTab({ draft }: MyQrTabProps) {
     void (async () => {
       try {
         const profile = await getFinanceAdapter().getProfile()
-        if (!active || !profile?.phone || userEditedPhoneRef.current) {
+        if (!active) {
+          return
+        }
+        const nextProfileId = profile?.id ?? null
+        setProfileId(nextProfileId)
+        setCustomLogo(readStoredCustomLogo(nextProfileId))
+
+        if (!profile?.phone || userEditedPhoneRef.current) {
           return
         }
         const digits = profile.phone.replace(/\D/g, '')
@@ -141,7 +172,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
         }
         setPhone(digits)
       } catch {
-        // Профиль недоступен — остаёмся на номере из localStorage.
+        // Профиль недоступен — остаёмся на локальных настройках из localStorage.
       }
     })()
 
@@ -243,7 +274,7 @@ export function MyQrTab({ draft }: MyQrTabProps) {
     setSharing(true)
     setFeedback(null)
     try {
-      const result = await shareElqrCard({ link })
+      const result = await shareElqrCard({ link, customLogo })
       if (result === 'cancelled') {
         return
       }
@@ -259,10 +290,71 @@ export function MyQrTab({ draft }: MyQrTabProps) {
     }
   }
 
+  const handleLogoFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) {
+      return
+    }
+    if (!file.type.startsWith('image/')) {
+      setLogoError('Выберите изображение (PNG, JPG или WebP).')
+      return
+    }
+    if (file.size > MAX_LOGO_FILE_BYTES) {
+      setLogoError('Файл слишком большой — выберите картинку до 5 МБ.')
+      return
+    }
+
+    setLogoBusy(true)
+    setLogoError(null)
+    try {
+      const badgeDataUrl = await buildCustomLogoBadge(file)
+      const saved = saveStoredCustomLogo(badgeDataUrl, profileId)
+      if (!saved) {
+        setLogoError('Не удалось сохранить логотип в браузере (недостаточно памяти).')
+        return
+      }
+      setCustomLogo(badgeDataUrl)
+      triggerHaptic('success')
+      showFeedback('Логотип обновлён', 'success')
+    } catch {
+      setLogoError('Не удалось обработать изображение.')
+    } finally {
+      setLogoBusy(false)
+    }
+  }
+
+  const handleResetLogo = () => {
+    saveStoredCustomLogo(null, profileId)
+    setCustomLogo(null)
+    setLogoError(null)
+    triggerHaptic('selection')
+    showFeedback('Возвращён стандартный логотип', 'success')
+  }
+
   return (
     <div className="space-y-4">
+      {draft?.comment && onBackToSplit ? (
+        <section className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/80 px-3.5 py-2.5">
+          <p className="min-w-0 truncate text-[13px] font-medium text-zinc-200">
+            {draft.comment}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('selection')
+              onBackToSplit()
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-zinc-800 px-2.5 py-1.5 text-[12px] font-semibold text-white transition-transform duration-150 active:scale-[0.96]"
+          >
+            <ArrowLeft size={13} aria-hidden="true" />
+            К сплиту
+          </button>
+        </section>
+      ) : null}
+
       <div>
-        <ElqrCard link={link} />
+        <ElqrCard link={link} customLogo={customLogo} />
         {buildError ? (
           <p aria-live="polite" className="mt-3 text-center text-[13px] leading-relaxed text-red-400">
             {buildError}
@@ -348,7 +440,65 @@ export function MyQrTab({ draft }: MyQrTabProps) {
 
         {settingsOpen ? (
           <div id="elqr-settings" className="space-y-4 border-t border-zinc-800/70 px-4 py-4">
-            <div>
+            <div className="space-y-2.5">
+              <p className="text-[13px] font-medium text-zinc-500">Логотип в центре QR</p>
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1">
+                  <img
+                    src={customLogo ?? DEFAULT_LOGO_URL}
+                    alt="Текущий логотип QR"
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-medium text-zinc-200">
+                    {customLogo ? 'Свой логотип' : 'Стандартный логотип'}
+                  </p>
+                  <p className="text-[12px] text-zinc-500">
+                    Сохраняется отдельно для вашего профиля
+                  </p>
+                </div>
+              </div>
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleLogoFileChange}
+                className="hidden"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={logoBusy}
+                  onClick={() => logoInputRef.current?.click()}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-2xl bg-zinc-800 px-3 text-[13px] font-semibold text-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
+                >
+                  {logoBusy ? (
+                    <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ImagePlus size={15} aria-hidden="true" />
+                  )}
+                  {customLogo ? 'Заменить логотип' : 'Загрузить логотип'}
+                </button>
+                {customLogo ? (
+                  <button
+                    type="button"
+                    onClick={handleResetLogo}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-zinc-800/70 px-3 text-[13px] font-medium text-zinc-300 transition-transform duration-150 active:scale-[0.97]"
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    Сбросить
+                  </button>
+                ) : null}
+              </div>
+              {logoError ? (
+                <p aria-live="polite" className="text-[12px] text-red-400">
+                  {logoError}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="border-t border-zinc-800/60 pt-4">
               <label htmlFor="elqr-phone" className="text-[13px] font-medium text-zinc-500">
                 Номер получателя
               </label>

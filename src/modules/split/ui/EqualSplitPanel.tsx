@@ -4,9 +4,10 @@
  *   редактируемые имена, точные доли и QR на каждого
  */
 
-import { Minus, Plus, QrCode, Users } from 'lucide-react'
+import { Check, Minus, Plus, QrCode, Users } from 'lucide-react'
 import { useState } from 'react'
 import { triggerHaptic } from '@/lib/haptics'
+import { cn } from '@/shared/lib/cn'
 import { formatKgsPlain } from '@/shared/lib/formatters'
 import type { Receipt } from '../model/types'
 import { equalSplitTotal, splitEqually } from '../lib/calc'
@@ -20,6 +21,7 @@ const MAX_PEOPLE = 20
 
 export function EqualSplitPanel({ receipt, onShowQr }: EqualSplitPanelProps) {
   const [names, setNames] = useState<string[]>(['Гость 1', 'Гость 2'])
+  const [shownIndexes, setShownIndexes] = useState<Set<number>>(() => new Set())
 
   const total = equalSplitTotal(receipt)
   const amounts = splitEqually(total, names.length)
@@ -40,6 +42,18 @@ export function EqualSplitPanel({ receipt, onShowQr }: EqualSplitPanelProps) {
       }
       return next
     })
+    setShownIndexes((current) => {
+      let changed = false
+      const next = new Set<number>()
+      for (const value of current) {
+        if (value < nextCount) {
+          next.add(value)
+        } else {
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
     triggerHaptic('selection')
   }
 
@@ -54,6 +68,14 @@ export function EqualSplitPanel({ receipt, onShowQr }: EqualSplitPanelProps) {
       return
     }
     const displayName = names[index]?.trim() || `Гость ${index + 1}`
+    setShownIndexes((current) => {
+      if (current.has(index)) {
+        return current
+      }
+      const next = new Set(current)
+      next.add(index)
+      return next
+    })
     triggerHaptic('light')
     onShowQr(amount, `Доля за ${restaurantLabel} — ${displayName}`)
   }
@@ -107,6 +129,7 @@ export function EqualSplitPanel({ receipt, onShowQr }: EqualSplitPanelProps) {
 
       {names.map((name, index) => {
         const amount = amounts[index] ?? 0
+        const isShown = shownIndexes.has(index)
 
         return (
           <section key={index} className="rounded-3xl bg-zinc-900 p-4">
@@ -131,10 +154,13 @@ export function EqualSplitPanel({ receipt, onShowQr }: EqualSplitPanelProps) {
               type="button"
               onClick={() => showQr(amount, index)}
               disabled={amount <= 0}
-              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[14px] font-semibold text-black transition-transform duration-150 active:scale-[0.98] disabled:opacity-30"
+              className={cn(
+                'mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl text-[14px] font-semibold transition-transform duration-150 active:scale-[0.98] disabled:opacity-30',
+                isShown ? 'bg-zinc-800 text-emerald-400' : 'bg-white text-black',
+              )}
             >
-              <QrCode size={16} />
-              Показать QR на эту сумму
+              {isShown ? <Check size={16} /> : <QrCode size={16} />}
+              {isShown ? 'QR показан · Показать снова' : 'Показать QR на эту сумму'}
             </button>
           </section>
         )

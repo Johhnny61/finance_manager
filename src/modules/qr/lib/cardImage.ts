@@ -26,6 +26,7 @@ const QR_OFFSET_Y = PANEL_Y + 60
 
 export interface ElqrCardImageOptions {
   link: string
+  customLogo?: string | null
 }
 
 export type ElqrShareResult = 'shared' | 'downloaded' | 'cancelled'
@@ -256,7 +257,7 @@ async function drawCard(
 
 export async function buildElqrCardBlob(options: ElqrCardImageOptions): Promise<Blob> {
   const [logo, badgeIconDataUrl] = await Promise.all([
-    loadElqrLogoBadge(),
+    loadElqrLogoBadge(options.customLogo),
     loadElqrBadgeIcon(),
   ])
   const [qrBlob, badgeIcon] = await Promise.all([

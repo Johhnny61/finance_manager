@@ -64,6 +64,7 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
   )
   const [armed, setArmed] = useState<ArmedDrag | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
+  const [shownPersonIds, setShownPersonIds] = useState<Set<string>>(() => new Set())
 
   const { people, items, assignments } = state
 
@@ -307,6 +308,7 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
     if (due <= 0) {
       return
     }
+    setShownPersonIds((current) => new Set(current).add(person.id))
     triggerHaptic('light')
     onShowQr(due, `${restaurantLabel} — ${person.name}`)
   }
@@ -464,6 +466,7 @@ export function ItemizedSplitPanel({ receipt, onShowQr }: ItemizedSplitPanelProp
                 assignedItems={itemsByPerson.get(person.id) ?? []}
                 isDropTarget={drag?.targetPersonId === person.id}
                 isSelectable={selectedItemId !== null}
+                qrShown={shownPersonIds.has(person.id)}
                 onTap={() => handlePersonTap(person.id)}
                 onRemove={() => removePerson(person.id)}
                 onRemoveItem={(itemId) => removeShare(itemId, person.id)}
