@@ -2,6 +2,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { sendPushNotification } from '../_shared/notifications.ts'
+import { fetchAllPages } from '../_shared/pagination.ts'
 
 const BISHKEK_TIME_ZONE = 'Asia/Bishkek'
 const BISHKEK_OFFSET = '+06:00'
@@ -362,18 +363,23 @@ Deno.serve(async (req) => {
     const requestedUserId =
       typeof body.user_id === 'string' && body.user_id.trim() ? body.user_id.trim() : null
 
-    let profilesQuery = admin
-      .from('profiles')
-      .select('id, telegram_chat_id, first_name, username')
-    if (requestedUserId) {
-      profilesQuery = profilesQuery.eq('id', requestedUserId)
-    }
-    const { data: profileRows, error: profilesError } = await profilesQuery
+    const { data: profileRows, error: profilesError } = await fetchAllPages<ProfileRow>(
+      (from, to) => {
+        let query = admin
+          .from('profiles')
+          .select('id, telegram_chat_id, first_name, username')
+          .order('id', { ascending: true })
+        if (requestedUserId) {
+          query = query.eq('id', requestedUserId)
+        }
+        return query.range(from, to)
+      },
+    )
     if (profilesError) {
       throw new HttpError(500, `Не удалось загрузить профили: ${profilesError.message}`)
     }
 
-    const profiles = (profileRows ?? []) as ProfileRow[]
+    const profiles = profileRows
     const now = new Date()
     const todayKey = getBishkekDateParts(now).dateKey
     const periodStart = addDaysToDateKey(todayKey, -6)
@@ -406,21 +412,26 @@ Deno.serve(async (req) => {
       }
 
       try {
-        const { data: transactionRows, error: transactionsError } = await admin
-          .from('transactions')
-          .select(
-            'id, type, amount, category_id, category_name, comment, merchant_name, occurred_at, is_reviewed, status, exclude_from_bank_balance, savings_goal_id',
+        const { data: transactionRows, error: transactionsError } =
+          await fetchAllPages<TransactionRow>((from, to) =>
+            admin
+              .from('transactions')
+              .select(
+                'id, type, amount, category_id, category_name, comment, merchant_name, occurred_at, is_reviewed, status, exclude_from_bank_balance, savings_goal_id',
+              )
+              .eq('user_id', userId)
+              .gte('occurred_at', queryStartIso)
+              .lt('occurred_at', queryEndExclusiveIso)
+              .order('id', { ascending: true })
+              .range(from, to),
           )
-          .eq('user_id', userId)
-          .gte('occurred_at', queryStartIso)
-          .lt('occurred_at', queryEndExclusiveIso)
 
         if (transactionsError) {
           throw new Error(`Не удалось загрузить операции: ${transactionsError.message}`)
         }
 
         const payload = buildPayload(
-          (transactionRows ?? []) as TransactionRow[],
+          transactionRows,
           periodStart,
           periodEnd,
           now,

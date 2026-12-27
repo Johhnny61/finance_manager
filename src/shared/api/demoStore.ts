@@ -179,7 +179,7 @@ export function getDemoProfile(): DbProfile {
 }
 
 export function setDemoProfile(profile: DbProfile): void {
-  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
+  writeJson(PROFILE_KEY, profile)
 }
 
 function normalizeDemoSavingsGoal(row: DbSavingsGoal): DbSavingsGoal {

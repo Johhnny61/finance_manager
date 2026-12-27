@@ -38,7 +38,7 @@ import {
   SAVINGS_CATEGORY_ICON,
   SAVINGS_CATEGORY_NAME,
 } from '@/shared/lib/transactionRules'
-import { sanitizeOutflowPattern } from '../../../../supabase/functions/_shared/savingsAutomation.ts'
+import { sanitizeOutflowPattern } from '@/shared/lib/outflowPattern'
 
 const BANK_IDS: readonly DbBankId[] = [
   'mbank',
@@ -1100,18 +1100,33 @@ export const savingsService = {
         .toSorted((a, b) => b.created_at.localeCompare(a.created_at))
     }
     const userId = await resolveUserId()
-    let query = getSupabaseClient()
-      .from('savings_transactions')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-    if (goalId) {
-      query = query.eq('goal_id', goalId)
+    const supabase = getSupabaseClient()
+    const pageSize = 1000
+    const rows: Array<Record<string, unknown>> = []
+    let from = 0
+
+    while (true) {
+      let query = supabase
+        .from('savings_transactions')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + pageSize - 1)
+      if (goalId) {
+        query = query.eq('goal_id', goalId)
+      }
+      const { data, error } = await query
+      if (error) {
+        throw error
+      }
+      const batch = (data ?? []) as Array<Record<string, unknown>>
+      rows.push(...batch)
+      if (batch.length < pageSize) {
+        break
+      }
+      from += pageSize
     }
-    const { data, error } = await query
-    if (error) {
-      throw error
-    }
-    return ((data ?? []) as Array<Record<string, unknown>>).map(mapSavingsTxRow)
+    return rows.map(mapSavingsTxRow)
   },
 }

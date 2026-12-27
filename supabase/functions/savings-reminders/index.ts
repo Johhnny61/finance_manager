@@ -2,6 +2,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { sendPushNotification } from '../_shared/notifications.ts'
+import { fetchAllPages } from '../_shared/pagination.ts'
 import {
   computeNextReminderAt,
   getReminderPeriodStart,
@@ -160,14 +161,18 @@ Deno.serve(async (req) => {
     const admin = getAdminClient()
     const now = new Date()
 
-    const { data: goalRows, error: goalsError } = await admin
-      .from('savings_goals')
-      .select(
-        'id, user_id, title, target_amount, current_amount, reminder_enabled, reminder_frequency, reminder_weekday, reminder_day_of_month, reminder_time, reminder_amount, next_reminder_at',
-      )
-      .eq('reminder_enabled', true)
-      .not('next_reminder_at', 'is', null)
-      .lte('next_reminder_at', now.toISOString())
+    const { data: goalRows, error: goalsError } = await fetchAllPages<GoalRow>((from, to) =>
+      admin
+        .from('savings_goals')
+        .select(
+          'id, user_id, title, target_amount, current_amount, reminder_enabled, reminder_frequency, reminder_weekday, reminder_day_of_month, reminder_time, reminder_amount, next_reminder_at',
+        )
+        .eq('reminder_enabled', true)
+        .not('next_reminder_at', 'is', null)
+        .lte('next_reminder_at', now.toISOString())
+        .order('id', { ascending: true })
+        .range(from, to),
+    )
 
     if (goalsError) {
       throw new HttpError(

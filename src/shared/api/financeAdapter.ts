@@ -20,7 +20,7 @@ import {
   setDemoTransactions,
 } from './demoStore'
 import { isSupabaseConfigured } from './env'
-import { notifyFinanceChanges } from './financeEvents'
+import { notifyFinanceChanges, subscribeFinanceChanges } from './financeEvents'
 import { getSupabaseClient } from './supabaseClient'
 
 export interface FinanceAdapter {
@@ -209,7 +209,6 @@ const demoAdapter: FinanceAdapter = {
       created_at: new Date().toISOString(),
     }
     setDemoCategories([...existing, row])
-    notifyFinanceChanges()
     return row
   },
   async updateCategory(id, payload, userId) {
@@ -224,7 +223,6 @@ const demoAdapter: FinanceAdapter = {
     }
     const next: DbCategory = { ...current, ...payload }
     setDemoCategories(rows.map((row) => (row.id === id ? next : row)))
-    notifyFinanceChanges()
     return next
   },
   async deleteCategory(id, userId) {
@@ -238,7 +236,6 @@ const demoAdapter: FinanceAdapter = {
       throw new Error('Эту категорию нельзя удалить')
     }
     setDemoCategories(rows.filter((row) => row.id !== id))
-    notifyFinanceChanges()
   },
   async listTransactions() {
     return getDemoTransactions().toSorted(
@@ -269,7 +266,6 @@ const demoAdapter: FinanceAdapter = {
       exclude_from_bank_balance: false,
     }
     setDemoTransactions([row, ...getDemoTransactions()])
-    notifyFinanceChanges()
     return row
   },
   async updateTransaction(id, payload) {
@@ -280,12 +276,10 @@ const demoAdapter: FinanceAdapter = {
     }
     const next: DbTransaction = { ...current, ...payload }
     setDemoTransactions(rows.map((row) => (row.id === id ? next : row)))
-    notifyFinanceChanges()
     return next
   },
   async deleteTransaction(id) {
     setDemoTransactions(getDemoTransactions().filter((row) => row.id !== id))
-    notifyFinanceChanges()
   },
   async getProfile() {
     return getDemoProfile()
@@ -297,7 +291,6 @@ const demoAdapter: FinanceAdapter = {
       updated_at: new Date().toISOString(),
     }
     setDemoProfile(next)
-    notifyFinanceChanges()
     return next
   },
   async regenerateIngestToken() {
@@ -429,16 +422,32 @@ const supabaseAdapter: FinanceAdapter = {
     notifyFinanceChanges()
   },
   async listTransactions() {
-    const { data, error } = await getSupabaseClient()
-      .from('transactions')
-      .select('*')
-      .order('occurred_at', { ascending: false })
+    const pageSize = 1000
+    const supabase = getSupabaseClient()
+    const rows: Record<string, unknown>[] = []
+    let from = 0
 
-    if (error) {
-      throw error
+    while (true) {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('*')
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + pageSize - 1)
+
+      if (error) {
+        throw error
+      }
+
+      const batch = (data ?? []) as Record<string, unknown>[]
+      rows.push(...batch)
+      if (batch.length < pageSize) {
+        break
+      }
+      from += pageSize
     }
 
-    return (data ?? []).map((row) => mapTransactionRow(row as Record<string, unknown>))
+    return rows.map((row) => mapTransactionRow(row))
   },
   async createTransaction(payload) {
     const { data, error } = await getSupabaseClient()
@@ -555,9 +564,121 @@ const supabaseAdapter: FinanceAdapter = {
     if (error) {
       throw error
     }
+    clearFinanceCache()
+  },
+}
+
+const FINANCE_CACHE_TTL_MS = 10_000
+
+interface CacheEntry<T> {
+  value: T
+  expiresAt: number
+}
+
+let cacheGeneration = 0
+let cachedProfile: CacheEntry<DbProfile | null> | null = null
+let inFlightProfile: Promise<DbProfile | null> | null = null
+let cachedTransactions: CacheEntry<DbTransaction[]> | null = null
+let inFlightTransactions: Promise<DbTransaction[]> | null = null
+const cachedCategories = new Map<string, CacheEntry<DbCategory[]>>()
+const inFlightCategories = new Map<string, Promise<DbCategory[]>>()
+
+function clearFinanceCache(): void {
+  cacheGeneration += 1
+  cachedProfile = null
+  inFlightProfile = null
+  cachedTransactions = null
+  inFlightTransactions = null
+  cachedCategories.clear()
+  inFlightCategories.clear()
+}
+
+subscribeFinanceChanges(() => {
+  clearFinanceCache()
+})
+
+const cachedSupabaseAdapter: FinanceAdapter = {
+  ...supabaseAdapter,
+  async listCategories(userId) {
+    const key = userId ?? '__default__'
+    const now = Date.now()
+    const cached = cachedCategories.get(key)
+    if (cached && cached.expiresAt > now) {
+      return cached.value
+    }
+    const existing = inFlightCategories.get(key)
+    if (existing) {
+      return existing
+    }
+    const gen = cacheGeneration
+    const promise = supabaseAdapter
+      .listCategories(userId)
+      .then((rows) => {
+        if (gen === cacheGeneration) {
+          cachedCategories.set(key, { value: rows, expiresAt: Date.now() + FINANCE_CACHE_TTL_MS })
+        }
+        return rows
+      })
+      .finally(() => {
+        if (inFlightCategories.get(key) === promise) {
+          inFlightCategories.delete(key)
+        }
+      })
+    inFlightCategories.set(key, promise)
+    return promise
+  },
+  async listTransactions() {
+    const now = Date.now()
+    if (cachedTransactions && cachedTransactions.expiresAt > now) {
+      return cachedTransactions.value
+    }
+    if (inFlightTransactions) {
+      return inFlightTransactions
+    }
+    const gen = cacheGeneration
+    const promise = supabaseAdapter
+      .listTransactions()
+      .then((rows) => {
+        if (gen === cacheGeneration) {
+          cachedTransactions = { value: rows, expiresAt: Date.now() + FINANCE_CACHE_TTL_MS }
+        }
+        return rows
+      })
+      .finally(() => {
+        if (inFlightTransactions === promise) {
+          inFlightTransactions = null
+        }
+      })
+    inFlightTransactions = promise
+    return promise
+  },
+  async getProfile() {
+    const now = Date.now()
+    if (cachedProfile && cachedProfile.expiresAt > now) {
+      return cachedProfile.value
+    }
+    if (inFlightProfile) {
+      return inFlightProfile
+    }
+    const gen = cacheGeneration
+    const promise = supabaseAdapter
+      .getProfile()
+      .then((profile) => {
+        if (gen === cacheGeneration) {
+          cachedProfile = { value: profile, expiresAt: Date.now() + FINANCE_CACHE_TTL_MS }
+        }
+        return profile
+      })
+      .finally(() => {
+        if (inFlightProfile === promise) {
+          inFlightProfile = null
+        }
+      })
+    inFlightProfile = promise
+    return promise
   },
 }
 
 export function getFinanceAdapter(): FinanceAdapter {
-  return isSupabaseConfigured() ? supabaseAdapter : demoAdapter
+  return isSupabaseConfigured() ? cachedSupabaseAdapter : demoAdapter
 }
