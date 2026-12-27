@@ -25,65 +25,73 @@ import {
   Utensils,
   Wallet,
   Wifi,
-  type LucideIcon,
 } from 'lucide-react'
 
-const ICONS: Record<string, LucideIcon> = {
-  utensils: Utensils,
-  car: Car,
-  'shopping-bag': ShoppingBag,
-  'shopping-cart': ShoppingCart,
-  'arrow-right-left': ArrowRightLeft,
-  'arrow-down-left': ArrowDownLeft,
-  wallet: Wallet,
-  tag: Tag,
-  layers: Layers,
-  'help-circle': HelpCircle,
-  briefcase: Briefcase,
-  banknote: Banknote,
-  laptop: Laptop,
-  coffee: Coffee,
-  bus: Bus,
-  home: Home,
-  wifi: Wifi,
-  clapperboard: Clapperboard,
-  'heart-pulse': HeartPulse,
-  'circle-ellipsis': CircleEllipsis,
-  dumbbell: Dumbbell,
-  smartphone: Smartphone,
-  gift: Gift,
-  plane: Plane,
-  sparkles: Sparkles,
-  'piggy-bank': PiggyBank,
-}
-
-export interface CategoryIconChoice {
+interface CategoryIconGlyphProps {
   name: string
-  label: string
+  size?: number
+  strokeWidth?: number
 }
 
-/** Набор иконок для выбора при создании пользовательской категории. */
-export const CATEGORY_ICON_CHOICES: readonly CategoryIconChoice[] = [
-  { name: 'utensils', label: 'Еда' },
-  { name: 'coffee', label: 'Кофе' },
-  { name: 'shopping-bag', label: 'Покупки' },
-  { name: 'car', label: 'Машина' },
-  { name: 'plane', label: 'Путешествия' },
-  { name: 'home', label: 'Дом' },
-  { name: 'smartphone', label: 'Связь' },
-  { name: 'heart-pulse', label: 'Здоровье' },
-  { name: 'dumbbell', label: 'Спорт' },
-  { name: 'gift', label: 'Подарки' },
-  { name: 'sparkles', label: 'Красота' },
-  { name: 'briefcase', label: 'Работа' },
-  { name: 'wallet', label: 'Финансы' },
-  { name: 'banknote', label: 'Доход' },
-  { name: 'clapperboard', label: 'Развлечения' },
-  { name: 'tag', label: 'Другое' },
-]
-
-export function getCategoryIcon(name: string): LucideIcon {
-  return ICONS[(name ?? '').trim().toLowerCase()] ?? Tag
+export function CategoryIconGlyph({
+  name,
+  size = 18,
+  strokeWidth = 2,
+}: CategoryIconGlyphProps) {
+  switch ((name ?? '').trim().toLowerCase()) {
+    case 'utensils':
+      return <Utensils size={size} strokeWidth={strokeWidth} />
+    case 'car':
+      return <Car size={size} strokeWidth={strokeWidth} />
+    case 'shopping-bag':
+      return <ShoppingBag size={size} strokeWidth={strokeWidth} />
+    case 'shopping-cart':
+      return <ShoppingCart size={size} strokeWidth={strokeWidth} />
+    case 'arrow-right-left':
+      return <ArrowRightLeft size={size} strokeWidth={strokeWidth} />
+    case 'arrow-down-left':
+      return <ArrowDownLeft size={size} strokeWidth={strokeWidth} />
+    case 'wallet':
+      return <Wallet size={size} strokeWidth={strokeWidth} />
+    case 'layers':
+      return <Layers size={size} strokeWidth={strokeWidth} />
+    case 'help-circle':
+      return <HelpCircle size={size} strokeWidth={strokeWidth} />
+    case 'briefcase':
+      return <Briefcase size={size} strokeWidth={strokeWidth} />
+    case 'banknote':
+      return <Banknote size={size} strokeWidth={strokeWidth} />
+    case 'laptop':
+      return <Laptop size={size} strokeWidth={strokeWidth} />
+    case 'coffee':
+      return <Coffee size={size} strokeWidth={strokeWidth} />
+    case 'bus':
+      return <Bus size={size} strokeWidth={strokeWidth} />
+    case 'home':
+      return <Home size={size} strokeWidth={strokeWidth} />
+    case 'wifi':
+      return <Wifi size={size} strokeWidth={strokeWidth} />
+    case 'clapperboard':
+      return <Clapperboard size={size} strokeWidth={strokeWidth} />
+    case 'heart-pulse':
+      return <HeartPulse size={size} strokeWidth={strokeWidth} />
+    case 'circle-ellipsis':
+      return <CircleEllipsis size={size} strokeWidth={strokeWidth} />
+    case 'dumbbell':
+      return <Dumbbell size={size} strokeWidth={strokeWidth} />
+    case 'smartphone':
+      return <Smartphone size={size} strokeWidth={strokeWidth} />
+    case 'gift':
+      return <Gift size={size} strokeWidth={strokeWidth} />
+    case 'plane':
+      return <Plane size={size} strokeWidth={strokeWidth} />
+    case 'sparkles':
+      return <Sparkles size={size} strokeWidth={strokeWidth} />
+    case 'piggy-bank':
+      return <PiggyBank size={size} strokeWidth={strokeWidth} />
+    default:
+      return <Tag size={size} strokeWidth={strokeWidth} />
+  }
 }
 
 interface CategoryIconProps {
@@ -93,14 +101,12 @@ interface CategoryIconProps {
 }
 
 export function CategoryIcon({ name, color, size = 18 }: CategoryIconProps) {
-  const Icon = getCategoryIcon(name)
-
   return (
     <span
       className="flex h-10 w-10 items-center justify-center rounded-full"
       style={{ backgroundColor: `${color}22`, color }}
     >
-      <Icon size={size} strokeWidth={2.2} />
+      <CategoryIconGlyph name={name} size={size} strokeWidth={2.2} />
     </span>
   )
 }

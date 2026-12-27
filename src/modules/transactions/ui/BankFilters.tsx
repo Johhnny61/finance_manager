@@ -6,13 +6,7 @@
 import type { DbBankId } from '@/shared/model/database'
 import { bankShortLabel } from '@/shared/model/banks'
 import { cn } from '@/shared/lib/cn'
-
-export const DEFAULT_BANK_FILTERS: readonly DbBankId[] = [
-  'mbank',
-  'bakai',
-  'simbank',
-  'optima',
-]
+import { DEFAULT_BANK_FILTERS } from './bankFiltersConfig'
 
 interface BankFiltersProps {
   value: DbBankId | 'all'

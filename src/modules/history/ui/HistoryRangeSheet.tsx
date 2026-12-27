@@ -50,7 +50,7 @@ function HistoryRangeSheetContent({
   onReset,
   onClose,
 }: HistoryRangeSheetProps) {
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), [])
+  const [todayKey] = useState(() => toLocalDateKey(new Date()))
   const [draftFrom, setDraftFrom] = useState(() => activeRange?.from ?? '')
   const [draftTo, setDraftTo] = useState(() => activeRange?.to ?? '')
 

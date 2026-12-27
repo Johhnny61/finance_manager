@@ -15,13 +15,13 @@ import { usePresence } from '@/shared/lib/usePresence'
 import type { MoneyKind } from '@/shared/model/database'
 import { BottomSheet } from '@/shared/ui/BottomSheet'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
+import { WheelDatePicker } from './WheelDatePicker'
 import {
-  WheelDatePicker,
   datePartsFromDate,
   datePartsToKey,
   daysInMonth,
   type DateParts,
-} from './WheelDatePicker'
+} from './wheelDateUtils'
 
 type StatementTypeFilter = 'all' | MoneyKind
 type DateField = 'from' | 'to'
@@ -109,7 +109,7 @@ function StatementSheetContent({
   onClose,
   onSelectTransaction,
 }: StatementSheetProps) {
-  const today = useMemo(() => datePartsFromDate(new Date()), [])
+  const [today] = useState(() => datePartsFromDate(new Date()))
   const [from, setFrom] = useState<DateParts>(() => ({
     year: initialYear,
     month: initialMonth,

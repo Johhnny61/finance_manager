@@ -6,6 +6,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/shared/lib/cn'
+import { daysInMonth, type DateParts } from './wheelDateUtils'
 
 const ITEM_HEIGHT = 40
 const VISIBLE_ITEMS = 5
@@ -15,30 +16,6 @@ const LOOP_COPIES = 5
 const LOOP_CENTER_COPY = 2
 const LOOP_LOWER_BOUND = 1
 const LOOP_UPPER_BOUND = 3.5
-
-export interface DateParts {
-  year: number
-  month: number
-  day: number
-}
-
-export function daysInMonth(year: number, month: number): number {
-  return new Date(year, month, 0).getDate()
-}
-
-export function datePartsFromDate(date: Date): DateParts {
-  return {
-    year: date.getFullYear(),
-    month: date.getMonth() + 1,
-    day: date.getDate(),
-  }
-}
-
-export function datePartsToKey(parts: DateParts): string {
-  const month = String(parts.month).padStart(2, '0')
-  const day = String(parts.day).padStart(2, '0')
-  return `${parts.year}-${month}-${day}`
-}
 
 interface WheelOption {
   value: string
@@ -258,7 +235,7 @@ interface WheelDatePickerProps {
 }
 
 export function WheelDatePicker({ value, onChange }: WheelDatePickerProps) {
-  const todayYear = useMemo(() => new Date().getFullYear(), [])
+  const [todayYear] = useState(() => new Date().getFullYear())
 
   const dayOptions = useMemo(
     () =>

@@ -64,7 +64,8 @@ import { useBalanceVisibility } from '@/shared/lib/useBalanceVisibility'
 import { useTrackedBanks } from '@/shared/lib/useTrackedBanks'
 import { buildBankOptions } from '@/shared/model/banks'
 import type { DbBankId, MoneyKind } from '@/shared/model/database'
-import { BalanceEyeButton, balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
+import { BalanceEyeButton } from '@/shared/ui/BalanceEyeButton'
+import { balanceMaskClass } from '@/shared/ui/balanceMask'
 import { FadeIn } from '@/shared/ui/FadeIn'
 import { PageShell } from '@/shared/ui/PageShell'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
@@ -143,7 +144,7 @@ function PeriodTotalsSkeleton() {
 
 export function HomePage() {
   const { hidden, toggle } = useBalanceVisibility()
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), [])
+  const [todayKey] = useState(() => toLocalDateKey(new Date()))
   const monthStartKey = useMemo(() => `${todayKey.slice(0, 8)}01`, [todayKey])
   const weekStartKey = useMemo(() => shiftDateKey(todayKey, -6), [todayKey])
 

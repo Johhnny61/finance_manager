@@ -13,7 +13,8 @@ import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import { budgetService } from '../api/budgetService'
 import { categoryService } from '../api/categoryService'
 import type { Category } from '../model/types'
-import { CATEGORY_ICON_CHOICES, getCategoryIcon } from './CategoryIcon'
+import { CategoryIconGlyph } from './CategoryIcon'
+import { CATEGORY_ICON_CHOICES } from './categoryIcons'
 
 const CATEGORY_COLORS = [
   '#f97316',
@@ -214,7 +215,6 @@ export function CategoryFormSheet({
         <p className="mb-2 mt-4 text-[13px] font-medium text-zinc-500">Иконка</p>
         <div className="grid grid-cols-8 gap-1.5 rounded-2xl bg-black/25 p-2.5">
           {CATEGORY_ICON_CHOICES.map((choice) => {
-            const Icon = getCategoryIcon(choice.name)
             const selected = icon === choice.name
             return (
               <button
@@ -238,7 +238,7 @@ export function CategoryFormSheet({
                     : undefined
                 }
               >
-                <Icon size={17} strokeWidth={2.2} />
+                <CategoryIconGlyph name={choice.name} size={17} strokeWidth={2.2} />
               </button>
             )
           })}

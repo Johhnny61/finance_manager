@@ -15,10 +15,10 @@ export { PeriodTransactionsSheet } from './ui/PeriodTransactionsSheet'
 export { StatementSheet } from './ui/StatementSheet'
 export { SummaryCards, SummaryCardsSkeleton } from './ui/SummaryCards'
 export { TypeBreakdownSheet } from './ui/TypeBreakdownSheet'
+export { WheelDatePicker } from './ui/WheelDatePicker'
 export {
-  WheelDatePicker,
   datePartsFromDate,
   datePartsToKey,
   daysInMonth,
   type DateParts,
-} from './ui/WheelDatePicker'
+} from './ui/wheelDateUtils'

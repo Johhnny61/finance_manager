@@ -15,12 +15,7 @@ import { Button } from '@/shared/ui/Button'
 import { SegmentedControl } from '@/shared/ui/SegmentedControl'
 import { savingsService } from '../api/savingsService'
 import { CalibrationPanel } from './CalibrationPanel'
-
-export const SAVINGS_STORAGE_BANKS: readonly DbBankId[] = ['bakai', 'mbank']
-
-export function recommendStorageBank(primaryBank: DbBankId): DbBankId {
-  return primaryBank === 'bakai' ? 'mbank' : 'bakai'
-}
+import { recommendStorageBank, SAVINGS_STORAGE_BANKS } from './savingsBanks'
 
 function nextTopupBank(storage: DbBankId, primaryBank: DbBankId): DbBankId {
   if (primaryBank !== storage) {

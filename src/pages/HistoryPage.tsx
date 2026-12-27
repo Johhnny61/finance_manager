@@ -35,7 +35,7 @@ import { PageShell } from '@/shared/ui/PageShell'
 import { SkeletonText } from '@/shared/ui/Skeleton'
 
 export function HistoryPage() {
-  const today = useMemo(() => new Date(), [])
+  const [today] = useState(() => new Date())
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth() + 1)
   const [filter, setFilter] = useState<TransactionFilter>('all')

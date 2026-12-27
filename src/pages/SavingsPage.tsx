@@ -18,7 +18,7 @@ import { getFinanceAdapter } from '@/shared/api/financeAdapter'
 import { subscribeFinanceChanges } from '@/shared/api/financeEvents'
 import { cn } from '@/shared/lib/cn'
 import { formatDateLabel, formatKgsPlain } from '@/shared/lib/formatters'
-import { getCategoryIcon } from '@/modules/categories'
+import { CategoryIconGlyph } from '@/modules/categories'
 import { BANK_SHORT_LABELS } from '@/shared/model/banks'
 import type { DbBankId, DbProfile, DbSavingsGoal } from '@/shared/model/database'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
@@ -49,7 +49,6 @@ function GoalCard({
   const progress = Math.min(100, Math.max(0, (goal.current_amount / target) * 100))
   const completed = goal.current_amount >= goal.target_amount
   const forecastKey = useMemo(() => forecastGoalDate(goal), [goal])
-  const GoalIcon = getCategoryIcon(goal.icon)
 
   return (
     <article
@@ -75,7 +74,7 @@ function GoalCard({
             color: goal.color,
           }}
         >
-          <GoalIcon size={21} />
+          <CategoryIconGlyph name={goal.icon} size={21} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

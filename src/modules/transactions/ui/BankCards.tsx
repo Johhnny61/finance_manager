@@ -7,7 +7,7 @@ import { RollingNumber } from '@/components/ui/RollingNumber'
 import type { DbBankId } from '@/shared/model/database'
 import { bankShortLabel } from '@/shared/model/banks'
 import { cn } from '@/shared/lib/cn'
-import { balanceMaskClass } from '@/shared/ui/BalanceEyeButton'
+import { balanceMaskClass } from '@/shared/ui/balanceMask'
 
 interface BankCardsProps {
   banks: readonly DbBankId[]

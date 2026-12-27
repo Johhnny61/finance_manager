@@ -1,5 +1,6 @@
 export { savingsService } from './api/savingsService'
-export { CreateGoalSheet, SAVINGS_STORAGE_BANKS, recommendStorageBank } from './ui/CreateGoalSheet'
+export { CreateGoalSheet } from './ui/CreateGoalSheet'
+export { SAVINGS_STORAGE_BANKS, recommendStorageBank } from './ui/savingsBanks'
 export { CalibrationSheet } from './ui/CalibrationSheet'
 export { SavingsTopupSheet } from './ui/TopupSheet'
 export { SavingsWithdrawSheet } from './ui/WithdrawSheet'
